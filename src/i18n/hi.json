@@ -1,0 +1,80 @@
+{
+  "locale": "hi",
+  "label": "हिन्दी (Hindi)",
+  "consent_invite": {
+    "body": "{{pharmacyName}} आपको आपकी दवाई और रिफिल की याद दिलाएगा। शुरू करने के लिए YES दबाएँ, कभी भी STOP भेजें।",
+    "buttons": {
+      "yes": "YES",
+      "stop": "STOP"
+    }
+  },
+  "dose_morning": {
+    "body": "नमस्ते {{patientName}}। {{pharmacyName}} से आज की दवाई का समय:\n{{scheduleLines}}\nदवाई लेने के बाद नीचे बटन दबाएँ।",
+    "voice_script": "नमस्ते {{patientName}}। {{pharmacyName}} से आपकी रोज़ की दवाई की याद। कृपया समय पर दवाई लें। नीचे लिया, छूट गया, या मदद दबाएँ।",
+    "buttons": {
+      "taken": "लिया (Taken)",
+      "missed": "छूट गया (Missed)",
+      "help": "मदद (Help)"
+    }
+  },
+  "dose_evening": {
+    "body": "शुभ संध्या {{patientName}}। {{pharmacyName}} से शाम की दवाई की याद:\n{{scheduleLines}}",
+    "voice_script": "शुभ संध्या {{patientName}}। {{pharmacyName}} से आपकी शाम की दवाई की याद। कृपया समय पर दवाई लें।",
+    "buttons": {
+      "taken": "लिया (Taken)",
+      "missed": "छूट गया (Missed)",
+      "help": "मदद (Help)"
+    }
+  },
+  "refill_d3": {
+    "body": "{{pharmacyName}} से आपकी नियमित दवाई ({{medicineName}}) 3 दिन में खत्म हो रही है। रिफिल तैयार रखने के लिए Refill दबाएँ।",
+    "voice_script": "नमस्ते {{patientName}}। {{pharmacyName}} से आपकी नियमित दवाई 3 दिन में खत्म हो रही है। कृपया रिफिल दबाएँ या फार्मेसी को कॉल करें।",
+    "buttons": {
+      "refill": "रिफिल (Refill)",
+      "call_pharmacy": "फार्मेसी कॉल",
+      "already_bought": "ले ली है"
+    }
+  },
+  "refill_d1": {
+    "body": "{{pharmacyName}} से आपकी नियमित दवाई ({{medicineName}}) कल खत्म हो रही है। रिफिल के लिए नीचे दबाएँ।",
+    "voice_script": "नमस्ते {{patientName}}। {{pharmacyName}} से आपकी नियमित दवाई कल खत्म हो रही है। कृपया रिफिल दबाएँ।",
+    "buttons": {
+      "refill": "रिफिल (Refill)",
+      "call_pharmacy": "फार्मेसी कॉल",
+      "stop": "बंद करें (Stop)"
+    }
+  },
+  "refill_overdue2": {
+    "body": "{{pharmacyName}} से आपकी नियमित दवाई ({{medicineName}}) का रिफिल 2 दिन पहले था। रिफिल दबाएँ या हमें कॉल करें।",
+    "voice_script": "नमस्ते {{patientName}}। {{pharmacyName}} से आपकी दवाई का रिफिल 2 दिन पहले था। कृपया रिफिल दबाएँ या कॉल करें।",
+    "buttons": {
+      "refill": "रिफिल (Refill)",
+      "call_pharmacy": "फार्मेसी कॉल",
+      "already_bought": "ले ली है"
+    }
+  },
+  "caregiver_refill": {
+    "body": "{{pharmacyName}} से रिफिल सूचना: {{patientName}} की नियमित दवाई {{days}} दिन में खत्म हो रही है। कॉल करें: {{pharmacyPhone}}",
+    "buttons": {
+      "call_pharmacy": "फार्मेसी कॉल"
+    }
+  },
+  "refill_ready": {
+    "body": "{{pharmacyName}} पर आपका रिफिल तैयार है। काउंटर से ले लें या {{pharmacyPhone}} पर कॉल करें।",
+    "buttons": {
+      "call_pharmacy": "फार्मेसी कॉल"
+    }
+  },
+  "help_auto_reply": {
+    "body": "{{pharmacyName}} को आपका मदद संदेश मिल गया है। हमारे फार्मासिस्ट आपको जल्द कॉल करेंगे। आपात स्थिति में {{pharmacyPhone}} पर कॉल करें या डॉक्टर से मिलें। (यह स्वचालित संदेश चिकित्सा सलाह नहीं देता।)",
+    "buttons": {
+      "call_pharmacy": "फार्मेसी कॉल"
+    }
+  },
+  "stop_confirmed": {
+    "body": "{{pharmacyName}} से आपके रिमाइंडर बंद कर दिए गए हैं। अब आपको कोई संदेश नहीं आएगा।"
+  },
+  "footer": {
+    "call_pharmacy": "{{pharmacyName}} कॉल: {{pharmacyPhone}} | कभी भी STOP भेजें"
+  }
+}

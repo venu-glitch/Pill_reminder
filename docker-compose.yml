@@ -1,0 +1,35 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: pillloop-postgres
+    environment:
+      POSTGRES_USER: pillloop_admin
+      POSTGRES_PASSWORD: pillloop_dev_password
+      POSTGRES_DB: pillloop
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pillloop_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pillloop_admin -d pillloop"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: pillloop-redis
+    command: redis-server --appendonly yes
+    ports:
+      - "127.0.0.1:6380:6379"
+    volumes:
+      - pillloop_redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pillloop_pgdata:
+  pillloop_redisdata:
