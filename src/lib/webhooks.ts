@@ -35,12 +35,14 @@ function classifyReplyAction(
   | "already_bought"
   | "unknown" {
   const raw = (buttonId || text || "").trim().toLowerCase();
+  const negatedStop = /\b(?:don'?t|do\s+not|never|not)\s+stop\b/.test(raw);
   if (
-    raw === "stop" ||
-    raw === "unsubscribe" ||
-    raw === "बंद करें" ||
-    raw === "बंद करें (stop)" ||
-    /^stop\b/.test(raw)
+    !negatedStop &&
+    (raw === "stop" ||
+      raw === "unsubscribe" ||
+      raw === "बंद करें" ||
+      raw === "बंद करें (stop)" ||
+      /(?:^|\bplease\s+)stop\b/.test(raw))
   ) {
     return "stop";
   }

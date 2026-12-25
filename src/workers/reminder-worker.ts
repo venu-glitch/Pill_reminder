@@ -12,25 +12,81 @@ import {
 } from "../lib/reminder-engine";
 import { withPlatformAdmin, withTenant } from "../lib/db";
 import { getWhatsAppProvider } from "../lib/whatsapp";
+import { getCurrentHHMMInTimezone, isWithinQuietHours } from "../lib/schedule-math";
 
 const WORKER_ID = process.env.WORKER_ID || "primary-scheduler";
+const UTILITY_MSG_COST_MINOR = 15;
 
 async function flushQueuedConsentInvites(tenantId: string) {
-  const queued = await withTenant(tenantId, async (client) => {
+  const now = new Date();
+  const monthKey = now.toISOString().slice(0, 7);
+
+  const prep = await withTenant(tenantId, async (client) => {
+    const tenantRes = await client.query(
+      `SELECT id, timezone, quiet_hours_enabled, quiet_hours_start, quiet_hours_end,
+              kill_switch_active, monthly_cost_cap_minor, waba_phone_number_id
+       FROM tenants WHERE id = $1`,
+      [tenantId]
+    );
+    const tenant = tenantRes.rows[0];
+    if (!tenant || tenant.kill_switch_active) return { tenant: null, queued: [], currentCost: 0, costCap: 0 };
+
+    if (tenant.quiet_hours_enabled) {
+      const hhmm = getCurrentHHMMInTimezone(tenant.timezone, now);
+      if (isWithinQuietHours(hhmm, tenant.quiet_hours_start, tenant.quiet_hours_end)) {
+        return { tenant: null, queued: [], currentCost: 0, costCap: 0 };
+      }
+    }
+
+    const costRes = await client.query(
+      "SELECT total_cost_minor, cap_minor FROM message_costs WHERE tenant_id = $1 AND month_key = $2",
+      [tenantId, monthKey]
+    );
+    const currentCost = costRes.rows[0]?.total_cost_minor ?? 0;
+    const costCap = costRes.rows[0]?.cap_minor ?? tenant.monthly_cost_cap_minor;
+
+    // Suppress any queued invites for opted-out/paused patients or kill-switched templates
+    await client.query(
+      `UPDATE reminders r
+       SET status = 'suppressed', error_message = 'patient_not_active_or_template_disabled'
+       FROM patients p
+       LEFT JOIN templates tpl ON tpl.id = r.template_id
+       WHERE r.patient_id = p.id
+         AND r.reminder_type = 'consent_invite'
+         AND r.status = 'queued'
+         AND (p.status <> 'active' OR COALESCE(tpl.kill_switch_active, FALSE) = TRUE)`
+    );
+
     const res = await client.query(
-      `SELECT r.id, r.idempotency_key, r.rendered_body, r.rendered_buttons,
-              p.mobile, t.waba_phone_number_id
+      `SELECT r.id, r.idempotency_key, r.rendered_body, r.rendered_buttons, p.mobile
        FROM reminders r
        JOIN patients p ON p.id = r.patient_id
-       JOIN tenants t ON t.id = r.tenant_id
-       WHERE r.reminder_type = 'consent_invite' AND r.status = 'queued'
+       LEFT JOIN templates tpl ON tpl.id = r.template_id
+       WHERE r.reminder_type = 'consent_invite'
+         AND r.status = 'queued'
+         AND p.status = 'active'
+         AND COALESCE(tpl.kill_switch_active, FALSE) = FALSE
        LIMIT 50`
     );
-    return res.rows;
+    return { tenant, queued: res.rows, currentCost, costCap };
   });
 
+  if (!prep.tenant || prep.queued.length === 0) return;
+
   const provider = getWhatsAppProvider();
-  for (const row of queued) {
+  let runningCost = prep.currentCost;
+
+  for (const row of prep.queued) {
+    if (runningCost + UTILITY_MSG_COST_MINOR > prep.costCap) {
+      await withTenant(tenantId, async (client) => {
+        await client.query(
+          "UPDATE reminders SET status = 'suppressed', error_message = 'monthly_cost_cap_reached' WHERE id = $1",
+          [row.id]
+        );
+      });
+      continue;
+    }
+
     const buttons = Array.isArray(row.rendered_buttons)
       ? (row.rendered_buttons as string[]).map((title) => ({
           id: title.toLowerCase(),
@@ -42,7 +98,7 @@ async function flushQueuedConsentInvites(tenantId: string) {
       to: row.mobile,
       body: row.rendered_body,
       buttons,
-      wabaPhoneNumberId: row.waba_phone_number_id,
+      wabaPhoneNumberId: prep.tenant.waba_phone_number_id,
       idempotencyKey: row.idempotency_key,
     });
     await withTenant(tenantId, async (client) => {
@@ -58,6 +114,18 @@ async function flushQueuedConsentInvites(tenantId: string) {
           row.id,
         ]
       );
+      if (sendRes.ok) {
+        await client.query(
+          `INSERT INTO message_costs (tenant_id, month_key, utility_count, marketing_count, total_cost_minor, cap_minor)
+           VALUES ($1, $2, 1, 0, $3, $4)
+           ON CONFLICT (tenant_id, month_key) DO UPDATE SET
+             utility_count = message_costs.utility_count + 1,
+             total_cost_minor = message_costs.total_cost_minor + $3,
+             updated_at = NOW()`,
+          [tenantId, monthKey, UTILITY_MSG_COST_MINOR, prep.costCap]
+        );
+        runningCost += UTILITY_MSG_COST_MINOR;
+      }
     });
   }
 }
