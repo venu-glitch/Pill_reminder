@@ -1,7 +1,32 @@
 import { NextRequest, NextResponse } from "next/server";
+import crypto from "node:crypto";
 import { withPlatformAdmin } from "@/lib/db";
+import { AuthError, requireAuth } from "@/lib/auth";
+
+function hasValidMetricsToken(req: NextRequest): boolean {
+  const configured = process.env.METRICS_BEARER_TOKEN;
+  if (!configured) return false;
+  const authHeader = req.headers.get("authorization") || "";
+  if (!authHeader.startsWith("Bearer ")) return false;
+  const provided = authHeader.slice(7);
+  const a = Buffer.from(provided);
+  const b = Buffer.from(configured);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
 
 export async function GET(req: NextRequest) {
+  if (!hasValidMetricsToken(req)) {
+    try {
+      await requireAuth(req, ["platform_admin"]);
+    } catch (err) {
+      if (err instanceof AuthError) {
+        return NextResponse.json({ error: err.message }, { status: err.status });
+      }
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+  }
+
   const format = req.nextUrl.searchParams.get("format");
 
   try {

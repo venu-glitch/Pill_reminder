@@ -6,6 +6,7 @@ import { getLanguagePack } from "@/i18n";
 import { validateTemplateGuardrails } from "@/lib/guardrails";
 import { GET as getVoiceNote } from "@/app/api/voice-notes/[lang]/[type]/route";
 import { GET as getMetrics } from "@/app/api/metrics/route";
+import { SESSION_COOKIE_NAME, signSessionToken } from "@/lib/auth";
 
 const DEMO_TENANT_IN_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -87,15 +88,31 @@ describe("Milestone 6: Hardening — Timed Enrolment, EN/HI Pack, Zero Medical A
     expect(count).toBeGreaterThanOrEqual(50);
   });
 
-  it("Observability: /api/metrics returns Prometheus & JSON metrics with dbUp=1", async () => {
-    const promRes = await getMetrics(new NextRequest("http://localhost:3000/api/metrics"));
+  it("Observability: /api/metrics requires platform_admin and returns Prometheus & JSON metrics with dbUp=1", async () => {
+    const unauthRes = await getMetrics(new NextRequest("http://localhost:3000/api/metrics"));
+    expect(unauthRes.status).toBe(401);
+
+    const adminToken = await signSessionToken({
+      id: "00000000-0000-4000-8000-000000000001",
+      tenantId: null,
+      mobile: "+919999900000",
+      name: "Platform Admin",
+      role: "platform_admin",
+    });
+    const cookie = `${SESSION_COOKIE_NAME}=${adminToken}`;
+
+    const promRes = await getMetrics(
+      new NextRequest("http://localhost:3000/api/metrics", { headers: { cookie } })
+    );
     expect(promRes.status).toBe(200);
     const promText = await promRes.text();
     expect(promText).toContain("pillloop_db_up 1");
     expect(promText).toContain("pillloop_tenants_total");
 
     const jsonRes = await getMetrics(
-      new NextRequest("http://localhost:3000/api/metrics?format=json")
+      new NextRequest("http://localhost:3000/api/metrics?format=json", {
+        headers: { cookie },
+      })
     );
     expect(jsonRes.status).toBe(200);
     const json = await jsonRes.json();
