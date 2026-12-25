@@ -4,7 +4,10 @@ import { withTenant } from "@/lib/db";
 import { recordAuditEvent } from "@/lib/audit";
 
 function csvCell(val: unknown): string {
-  const s = String(val ?? "");
+  let s = String(val ?? "");
+  if (/^[=+\-@\t\r]/.test(s)) {
+    s = `'${s}`;
+  }
   if (/[",\n\r]/.test(s)) {
     return `"${s.replace(/"/g, '""')}"`;
   }

@@ -90,6 +90,18 @@ export async function PATCH(req: NextRequest) {
         ]
       );
 
+      if (d.monthly_cost_cap_minor !== undefined) {
+        const monthKey = new Date().toISOString().slice(0, 7);
+        await client.query(
+          `UPDATE message_costs
+           SET cap_minor = $1,
+               auto_paused_at = CASE WHEN total_cost_minor < $1 THEN NULL ELSE auto_paused_at END,
+               updated_at = NOW()
+           WHERE tenant_id = $2 AND month_key = $3`,
+          [d.monthly_cost_cap_minor, tenantId, monthKey]
+        );
+      }
+
       await recordAuditEvent(client, {
         tenantId,
         actorUserId: user.id,

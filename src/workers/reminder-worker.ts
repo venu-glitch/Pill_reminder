@@ -172,14 +172,29 @@ async function startWorker() {
     try {
       const tenants = await withPlatformAdmin(async (client) => {
         const res = await client.query(
-          "SELECT id FROM tenants WHERE kill_switch_active = FALSE"
+          `SELECT id, timezone, default_morning_time, default_evening_time, evening_reminder_addon
+           FROM tenants WHERE kill_switch_active = FALSE`
         );
-        return res.rows as Array<{ id: string }>;
+        return res.rows as Array<{
+          id: string;
+          timezone: string;
+          default_morning_time: string;
+          default_evening_time: string;
+          evening_reminder_addon: boolean;
+        }>;
       });
+      const now = new Date();
       for (const t of tenants) {
         await flushQueuedConsentInvites(t.id);
-        await runDailyDoseSummaryForTenant(t.id, "morning");
-        await runDailyDoseSummaryForTenant(t.id, "evening");
+        const hhmm = getCurrentHHMMInTimezone(t.timezone || "Asia/Kolkata", now);
+        const morningTarget = t.default_morning_time || "08:00";
+        const eveningTarget = t.default_evening_time || "20:00";
+        if (hhmm >= morningTarget && hhmm < "12:00") {
+          await runDailyDoseSummaryForTenant(t.id, "morning");
+        }
+        if (t.evening_reminder_addon && hhmm >= eveningTarget && hhmm < "22:00") {
+          await runDailyDoseSummaryForTenant(t.id, "evening");
+        }
         await runRefillSweepForTenant(t.id);
       }
       await recordSchedulerHeartbeat(WORKER_ID, 0, 0);

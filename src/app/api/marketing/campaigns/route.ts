@@ -129,6 +129,16 @@ export async function POST(req: NextRequest) {
         };
       }
 
+      if (tenant.kill_switch_active) {
+        return {
+          status: 409,
+          body: {
+            error: "Cannot send marketing campaign while tenant kill switch is active.",
+            blocked: true,
+          },
+        };
+      }
+
       // Monthly cap check (default max 2/month)
       const cap = Number(tenant.marketing_campaigns_per_month_cap ?? 2);
       const monthCountRes = await client.query(
@@ -151,6 +161,23 @@ export async function POST(req: NextRequest) {
         `SELECT id FROM patients
          WHERE status = 'active' AND marketing_consent = TRUE`
       );
+
+      if ((recipientsRes.rowCount ?? 0) === 0) {
+        return {
+          status: 409,
+          body: {
+            error: "No active patients with separate marketing consent; campaign not sent.",
+            blocked: true,
+          },
+        };
+      }
+
+      const tplRes = await client.query(
+        `SELECT name FROM templates
+         WHERE category = 'marketing' AND approval_status = 'approved' AND kill_switch_active = FALSE
+         LIMIT 1`
+      );
+      const approvedTemplateName = (tplRes.rows[0]?.name as string | undefined) || undefined;
 
       const campaignRes = await client.query(
         `INSERT INTO marketing_campaigns (tenant_id, month_key, title, body, status, recipients_count, created_by)
@@ -179,6 +206,7 @@ export async function POST(req: NextRequest) {
       return {
         status: 201,
         campaign,
+        approvedTemplateName,
         recipientIds: recipientsRes.rows.map((r) => r.id as string),
       };
     });
@@ -196,6 +224,7 @@ export async function POST(req: NextRequest) {
         category: "marketing",
         body: parsed.data.body,
         buttons: [{ id: "stop", title: "STOP" }],
+        templateName: result.approvedTemplateName,
         idempotencyKey: `mkt:${result.campaign.id}:${patientId}`,
         bypassQuietHours: true,
       });

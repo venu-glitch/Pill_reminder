@@ -33,6 +33,7 @@ export interface DispatchReminderInput {
   body: string;
   buttons?: WhatsAppButton[];
   voiceNoteUrl?: string;
+  templateName?: string;
   category?: "utility" | "marketing";
   bypassQuietHours?: boolean;
   now?: Date;
@@ -152,7 +153,10 @@ export async function dispatchReminder(
       } else if (!patient.marketing_consent) {
         suppressionReason = "missing_marketing_consent";
       }
-    } else if (
+    }
+
+    if (
+      !suppressionReason &&
       input.reminderType !== "help_auto_reply" &&
       currentCost >= costCap
     ) {
@@ -281,6 +285,7 @@ export async function dispatchReminder(
     buttons: input.buttons,
     voiceNoteUrl: input.voiceNoteUrl,
     wabaPhoneNumberId: prep.wabaPhoneNumberId,
+    templateName: input.templateName,
     idempotencyKey: input.idempotencyKey,
   });
 
