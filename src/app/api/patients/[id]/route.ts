@@ -111,6 +111,13 @@ export async function PATCH(
              VALUES ($1, $2, 'care', 'revoked', 'v1.0', 'Stopped by pharmacy staff', 'counter', $3)`,
             [tenantId, id, user.id]
           );
+          if (existing.rows[0].marketing_consent) {
+            await client.query(
+              `INSERT INTO consents (tenant_id, patient_id, consent_type, status, text_version, consent_text, channel, recorded_by)
+               VALUES ($1, $2, 'marketing', 'revoked', 'v1.0-mkt', 'Marketing revoked on staff stop', 'counter', $3)`,
+              [tenantId, id, user.id]
+            );
+          }
         }
 
         await recordAuditEvent(client, {

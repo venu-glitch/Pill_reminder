@@ -274,7 +274,9 @@ export default function AddPatientPage() {
                   <option value={1}>1 / day</option>
                   <option value={2}>2 / day</option>
                   <option value={3}>3 / day</option>
-                  <option value={0.5}>Every 2 days</option>
+                  <option value={0.5}>Every 2 days (0.5/day)</option>
+                  <option value={0.25}>Every 4 days (0.25/day)</option>
+                  <option value={0.14}>Weekly</option>
                 </select>
               </div>
               <div className="flex items-end md:col-span-1">
@@ -422,7 +424,18 @@ export default function AddPatientPage() {
             <div className="mt-4 flex gap-2">
               <button
                 type="button"
-                onClick={() => window.print()}
+                onClick={() => {
+                  const w = window.open("", "_blank", "width=480,height=640");
+                  if (!w) return;
+                  const safeName = qrModal.pharmacyName.replace(/</g, "&lt;");
+                  const safeStart = qrModal.startText.replace(/</g, "&lt;");
+                  w.document.write(
+                    `<html><head><title>${safeName} QR Poster</title><style>body{font-family:sans-serif;text-align:center;padding:32px}img{width:280px;height:280px;margin:16px auto;display:block}</style></head><body><h1>${safeName}</h1><p>Scan to start WhatsApp medicine &amp; refill reminders. No app needed.</p><img src="${qrModal.qrDataUrl}" /><p><code>${safeStart}</code></p></body></html>`
+                  );
+                  w.document.close();
+                  w.focus();
+                  w.print();
+                }}
                 className="flex-1 rounded-xl bg-teal-700 py-2.5 text-sm font-semibold text-white"
               >
                 Print Poster

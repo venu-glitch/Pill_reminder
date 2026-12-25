@@ -13,7 +13,7 @@ export const EnrolPatientSchema = z.object({
   enrolledVia: z.enum(["counter", "qr", "discharge"]).default("counter"),
   // Marketing consent is ALWAYS separate, unticked by default, never bundled
   marketingConsent: z.boolean().default(false),
-  outboundCallConsent: z.boolean().default(true),
+  outboundCallConsent: z.boolean().default(false),
   caregiver: z
     .object({
       name: z.string().min(1).max(120),
@@ -42,16 +42,17 @@ export async function enrolPatient(
   rawInput: EnrolPatientInput
 ) {
   const input = EnrolPatientSchema.parse(rawInput);
-  const mobile = normalizeMobile(input.mobile);
 
   return withTenant(tenantId, async (client) => {
     const tenantRes = await client.query(
-      `SELECT id, name, timezone, default_morning_time, is_trial, trial_patient_cap
+      `SELECT id, name, country_code, timezone, default_morning_time, is_trial, trial_patient_cap
        FROM tenants WHERE id = $1`,
       [tenantId]
     );
     const tenant = tenantRes.rows[0];
     if (!tenant) throw new Error("Tenant not found");
+
+    const mobile = normalizeMobile(input.mobile, tenant.country_code || "IN");
 
     // Trial patient cap check
     if (tenant.is_trial) {
@@ -79,7 +80,8 @@ export async function enrolPatient(
         name = EXCLUDED.name,
         language = EXCLUDED.language,
         prefer_voice_note = EXCLUDED.prefer_voice_note,
-        outbound_call_consent = EXCLUDED.outbound_call_consent,
+        marketing_consent = patients.marketing_consent OR EXCLUDED.marketing_consent,
+        outbound_call_consent = patients.outbound_call_consent OR EXCLUDED.outbound_call_consent,
         updated_at = NOW()
       RETURNING *`,
       [
@@ -128,7 +130,7 @@ export async function enrolPatient(
     // Optional caregiver (refill reminders only by default)
     let caregiver = null;
     if (input.caregiver) {
-      const cgMobile = normalizeMobile(input.caregiver.mobile);
+      const cgMobile = normalizeMobile(input.caregiver.mobile, tenant.country_code || "IN");
       const cgRes = await client.query(
         `INSERT INTO caregivers (tenant_id, patient_id, name, mobile, language, refill_only)
          VALUES ($1, $2, $3, $4, $5, TRUE)
@@ -196,7 +198,7 @@ export async function enrolPatient(
       createdSchedules.push({ ...schedule, refillAlerts: calc });
     }
 
-    // Queue WhatsApp consent invite message record
+    // Queue WhatsApp consent invite message record (dispatched by reminder worker / adapter)
     const pack = getLanguagePack(input.language);
     const consentBody = interpolate(pack.consent_invite.body, {
       pharmacyName: tenant.name,
@@ -205,8 +207,8 @@ export async function enrolPatient(
     await client.query(
       `INSERT INTO reminders (
         tenant_id, patient_id, reminder_type, idempotency_key, scheduled_for,
-        status, sent_at, delivered_at, rendered_body, rendered_buttons, cost_minor
-      ) VALUES ($1, $2, 'consent_invite', $3, NOW(), 'delivered', NOW(), NOW(), $4, $5::jsonb, 15)`,
+        status, rendered_body, rendered_buttons, cost_minor
+      ) VALUES ($1, $2, 'consent_invite', $3, NOW(), 'queued', $4, $5::jsonb, 15)`,
       [
         tenantId,
         patient.id,
