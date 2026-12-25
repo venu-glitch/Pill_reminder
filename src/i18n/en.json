@@ -1,0 +1,80 @@
+{
+  "locale": "en",
+  "label": "English",
+  "consent_invite": {
+    "body": "{{pharmacyName}} will remind you about your medicine and refill. Tap YES to start, STOP anytime.",
+    "buttons": {
+      "yes": "YES",
+      "stop": "STOP"
+    }
+  },
+  "dose_morning": {
+    "body": "Good morning {{patientName}}. Today's medicine schedule from {{pharmacyName}}:\n{{scheduleLines}}\nTap below after taking your dose.",
+    "voice_script": "Good morning {{patientName}}. This is your daily medicine reminder from {{pharmacyName}}. Please take your scheduled medicine on time. Tap Taken, Missed, or Help.",
+    "buttons": {
+      "taken": "Taken",
+      "missed": "Missed",
+      "help": "Help"
+    }
+  },
+  "dose_evening": {
+    "body": "Good evening {{patientName}}. Evening medicine reminder from {{pharmacyName}}:\n{{scheduleLines}}",
+    "voice_script": "Good evening {{patientName}}. This is your evening medicine reminder from {{pharmacyName}}. Tap Taken, Missed, or Help.",
+    "buttons": {
+      "taken": "Taken",
+      "missed": "Missed",
+      "help": "Help"
+    }
+  },
+  "refill_d3": {
+    "body": "Your regular refill ({{medicineName}}) at {{pharmacyName}} finishes in 3 days. Tap Refill so we keep it ready.",
+    "voice_script": "Hello {{patientName}}. Your regular medicine refill at {{pharmacyName}} finishes in 3 days. Tap Refill or Call pharmacy.",
+    "buttons": {
+      "refill": "Refill",
+      "call_pharmacy": "Call pharmacy",
+      "already_bought": "Already bought"
+    }
+  },
+  "refill_d1": {
+    "body": "Your regular refill ({{medicineName}}) at {{pharmacyName}} finishes tomorrow. Tap Refill to confirm.",
+    "voice_script": "Hello {{patientName}}. Your regular medicine refill at {{pharmacyName}} finishes tomorrow. Tap Refill or Call pharmacy.",
+    "buttons": {
+      "refill": "Refill",
+      "call_pharmacy": "Call pharmacy",
+      "stop": "Stop"
+    }
+  },
+  "refill_overdue2": {
+    "body": "Your regular refill ({{medicineName}}) at {{pharmacyName}} was due 2 days ago. Tap Refill or call us.",
+    "voice_script": "Hello {{patientName}}. Your medicine refill at {{pharmacyName}} was due 2 days ago. Tap Refill or Call pharmacy.",
+    "buttons": {
+      "refill": "Refill",
+      "call_pharmacy": "Call pharmacy",
+      "already_bought": "Already bought"
+    }
+  },
+  "caregiver_refill": {
+    "body": "Refill notice from {{pharmacyName}}: {{patientName}}'s regular refill is due in {{days}} day(s). Call {{pharmacyPhone}} to arrange pickup.",
+    "buttons": {
+      "call_pharmacy": "Call pharmacy"
+    }
+  },
+  "refill_ready": {
+    "body": "Your refill at {{pharmacyName}} is confirmed and ready. Collect at counter or call {{pharmacyPhone}}.",
+    "buttons": {
+      "call_pharmacy": "Call pharmacy"
+    }
+  },
+  "help_auto_reply": {
+    "body": "We received your Help request at {{pharmacyName}}. Our pharmacist will call you shortly. For any urgent issue, please call {{pharmacyPhone}} or visit your doctor. (This automated message cannot provide medical advice.)",
+    "buttons": {
+      "call_pharmacy": "Call pharmacy"
+    }
+  },
+  "stop_confirmed": {
+    "body": "You have been unsubscribed from {{pharmacyName}} reminders. You will not receive any further messages."
+  },
+  "footer": {
+    "call_pharmacy": "Call {{pharmacyName}}: {{pharmacyPhone}} | Reply STOP anytime"
+  }
+}
