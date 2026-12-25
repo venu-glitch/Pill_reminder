@@ -63,6 +63,9 @@ describe("Milestone 1: Foundation — Auth OTP, Roles, Postgres RLS Isolation, A
   });
 
   it("Completes passwordless mobile OTP login and issues valid signed session JWT", async () => {
+    await withPlatformAdmin(async (client) => {
+      await client.query("DELETE FROM otp_codes WHERE mobile = '+919000000001'");
+    });
     const otpReq = await requestOtp("+919000000001");
     expect(otpReq.sent).toBe(true);
     expect(otpReq.demoOtp).toMatch(/^\d{6}$/);

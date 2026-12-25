@@ -51,11 +51,16 @@ async function flushQueuedConsentInvites(tenantId: string) {
       `UPDATE reminders r
        SET status = 'suppressed', error_message = 'patient_not_active_or_template_disabled'
        FROM patients p
-       LEFT JOIN templates tpl ON tpl.id = r.template_id
        WHERE r.patient_id = p.id
          AND r.reminder_type = 'consent_invite'
          AND r.status = 'queued'
-         AND (p.status <> 'active' OR COALESCE(tpl.kill_switch_active, FALSE) = TRUE)`
+         AND (
+           p.status NOT IN ('active', 'pending_consent')
+           OR EXISTS (
+             SELECT 1 FROM templates tpl
+             WHERE tpl.id = r.template_id AND tpl.kill_switch_active = TRUE
+           )
+         )`
     );
 
     const res = await client.query(
@@ -65,7 +70,7 @@ async function flushQueuedConsentInvites(tenantId: string) {
        LEFT JOIN templates tpl ON tpl.id = r.template_id
        WHERE r.reminder_type = 'consent_invite'
          AND r.status = 'queued'
-         AND p.status = 'active'
+         AND p.status IN ('active', 'pending_consent')
          AND COALESCE(tpl.kill_switch_active, FALSE) = FALSE
        LIMIT 50`
     );
