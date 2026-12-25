@@ -7,6 +7,7 @@ import { getLanguagePack, interpolate } from "@/i18n";
 export interface IncomingWebhookPayload {
   tenantId?: string;
   tenantSlug?: string;
+  wabaPhoneNumberId?: string;
   eventType: "reply" | "status";
   // For status events (delivered/read/failed)
   providerMessageId?: string;
@@ -34,7 +35,13 @@ function classifyReplyAction(
   | "already_bought"
   | "unknown" {
   const raw = (buttonId || text || "").trim().toLowerCase();
-  if (raw === "stop" || raw === "unsubscribe" || raw === "बंद करें" || raw.includes("stop")) {
+  if (
+    raw === "stop" ||
+    raw === "unsubscribe" ||
+    raw === "बंद करें" ||
+    raw === "बंद करें (stop)" ||
+    /^stop\b/.test(raw)
+  ) {
     return "stop";
   }
   if (raw === "yes" || raw === "yes_consent" || raw === "हाँ") {
@@ -90,6 +97,13 @@ export async function processWhatsAppWebhook(payload: IncomingWebhookPayload) {
       const r = await client.query("SELECT * FROM tenants WHERE id = $1", [payload.tenantId]);
       return r.rows[0] || null;
     }
+    if (payload.wabaPhoneNumberId) {
+      const r = await client.query(
+        "SELECT * FROM tenants WHERE waba_phone_number_id = $1 LIMIT 1",
+        [payload.wabaPhoneNumberId]
+      );
+      if (r.rows[0]) return r.rows[0];
+    }
     const slugFromText = payload.text?.trim().split(/\s+/)[1];
     const slug = payload.tenantSlug || slugFromText;
     if (slug) {
@@ -136,6 +150,17 @@ export async function processWhatsAppWebhook(payload: IncomingWebhookPayload) {
       return { handled: false, reason: "unknown_patient" };
     }
 
+    // Deduplicate redelivered webhooks with the same providerMessageId
+    if (payload.providerMessageId) {
+      const dup = await client.query(
+        "SELECT id FROM replies WHERE provider_message_id = $1 LIMIT 1",
+        [payload.providerMessageId]
+      );
+      if (dup.rowCount && dup.rowCount > 0) {
+        return { handled: true, duplicate: true, action };
+      }
+    }
+
     // Record reply row
     await client.query(
       `INSERT INTO replies (tenant_id, patient_id, reminder_id, action, raw_text, provider_message_id)
@@ -150,11 +175,32 @@ export async function processWhatsAppWebhook(payload: IncomingWebhookPayload) {
       ]
     );
 
-    const activeScheduleRes = await client.query(
-      `SELECT * FROM schedules WHERE patient_id = $1 AND status = 'active' ORDER BY run_out_date ASC LIMIT 1`,
-      [patient.id]
-    );
-    const activeSchedule = activeScheduleRes.rows[0] || null;
+    // Resolve target schedule: prefer the reminder being replied to, then latest refill reminder, then earliest active schedule
+    let activeSchedule = null;
+    if (payload.reminderId) {
+      const remSched = await client.query(
+        `SELECT s.* FROM reminders r JOIN schedules s ON s.id = r.schedule_id
+         WHERE r.id = $1 AND r.patient_id = $2 LIMIT 1`,
+        [payload.reminderId, patient.id]
+      );
+      activeSchedule = remSched.rows[0] || null;
+    }
+    if (!activeSchedule && (action === "refill" || action === "already_bought")) {
+      const lastRefill = await client.query(
+        `SELECT s.* FROM reminders r JOIN schedules s ON s.id = r.schedule_id
+         WHERE r.patient_id = $1 AND r.reminder_type IN ('refill_d3', 'refill_d1', 'refill_overdue2')
+         ORDER BY r.created_at DESC LIMIT 1`,
+        [patient.id]
+      );
+      activeSchedule = lastRefill.rows[0] || null;
+    }
+    if (!activeSchedule) {
+      const activeScheduleRes = await client.query(
+        `SELECT * FROM schedules WHERE patient_id = $1 AND status = 'active' ORDER BY run_out_date ASC LIMIT 1`,
+        [patient.id]
+      );
+      activeSchedule = activeScheduleRes.rows[0] || null;
+    }
 
     if (action === "stop") {
       // STOP honoured immediately (<1 min), logged, no further sends

@@ -95,9 +95,35 @@ export async function dispatchReminder(
     const currentCost = costRes.rows[0]?.total_cost_minor ?? 0;
     const costCap = costRes.rows[0]?.cap_minor ?? tenant.monthly_cost_cap_minor;
 
+    // Quiet hours: defer WITHOUT consuming the idempotency key so daytime sweep delivers cleanly
+    if (!input.bypassQuietHours && tenant.quiet_hours_enabled) {
+      const hhmm = getCurrentHHMMInTimezone(tenant.timezone, now);
+      if (isWithinQuietHours(hhmm, tenant.quiet_hours_start, tenant.quiet_hours_end)) {
+        return {
+          suppressed: true as const,
+          reminderId: undefined,
+          reason: "quiet_hours_active",
+        };
+      }
+    }
+
+    // Re-verify caregiver has not been revoked mid-sweep
+    let caregiverRevoked = false;
+    if (input.caregiverId) {
+      const cgCheck = await client.query(
+        "SELECT revoked_at FROM caregivers WHERE id = $1",
+        [input.caregiverId]
+      );
+      if (!cgCheck.rows[0] || cgCheck.rows[0].revoked_at !== null) {
+        caregiverRevoked = true;
+      }
+    }
+
     let suppressionReason: string | null = null;
 
-    if (tenant.kill_switch_active && input.reminderType !== "help_auto_reply") {
+    if (caregiverRevoked) {
+      suppressionReason = "caregiver_revoked";
+    } else if (tenant.kill_switch_active && input.reminderType !== "help_auto_reply") {
       suppressionReason = "tenant_kill_switch_active";
     } else if (tpl?.kill_switch_active) {
       suppressionReason = "template_kill_switch_active";
@@ -149,11 +175,6 @@ export async function dispatchReminder(
           entityId: input.tenantId,
           details: { monthKey, currentCost, costCap },
         });
-      }
-    } else if (!input.bypassQuietHours && tenant.quiet_hours_enabled) {
-      const hhmm = getCurrentHHMMInTimezone(tenant.timezone, now);
-      if (isWithinQuietHours(hhmm, tenant.quiet_hours_start, tenant.quiet_hours_end)) {
-        suppressionReason = "quiet_hours_active";
       }
     }
 

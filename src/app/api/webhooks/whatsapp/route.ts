@@ -56,6 +56,7 @@ export async function POST(req: NextRequest) {
             );
           }
         }
+        const wabaPhoneNumberId = value?.metadata?.phone_number_id;
         for (const msg of value?.messages || []) {
           const buttonId =
             msg?.interactive?.button_reply?.id || msg?.button?.payload;
@@ -64,6 +65,7 @@ export async function POST(req: NextRequest) {
           results.push(
             await processWhatsAppWebhook({
               eventType: "reply",
+              wabaPhoneNumberId,
               fromMobile: msg.from,
               buttonId,
               text,

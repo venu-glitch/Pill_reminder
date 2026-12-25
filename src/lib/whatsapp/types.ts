@@ -11,6 +11,8 @@ export interface OutgoingWhatsAppMessage {
   buttons?: WhatsAppButton[]; // Max 3 buttons (non-negotiable PRD rule)
   voiceNoteUrl?: string;
   wabaPhoneNumberId?: string | null;
+  templateName?: string;
+  templateLanguage?: string;
   idempotencyKey: string;
 }
 

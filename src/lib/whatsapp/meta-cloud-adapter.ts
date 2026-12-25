@@ -30,9 +30,18 @@ export class MetaCloudApiAdapter implements WhatsAppProvider {
     const url = `https://graph.facebook.com/${this.apiVersion}/${msg.wabaPhoneNumberId}/messages`;
     const toDigits = msg.to.replace(/[^\d]/g, "");
 
-    const payload =
-      msg.buttons && msg.buttons.length > 0
-        ? {
+    const payload = msg.templateName
+      ? {
+          messaging_product: "whatsapp",
+          to: toDigits,
+          type: "template",
+          template: {
+            name: msg.templateName,
+            language: { code: msg.templateLanguage || "en" },
+          },
+        }
+      : msg.buttons && msg.buttons.length > 0
+      ? {
             messaging_product: "whatsapp",
             to: toDigits,
             type: "interactive",
@@ -85,7 +94,10 @@ export class MetaCloudApiAdapter implements WhatsAppProvider {
 
   static verifySignature(rawBody: string, signatureHeader: string | null): boolean {
     const appSecret = process.env.META_CLOUD_APP_SECRET;
-    if (!appSecret) return true; // Skip in local dev when secret unset
+    if (!appSecret) {
+      // Fail closed in production; allow unsigned simulator calls only in dev/test
+      return process.env.NODE_ENV !== "production";
+    }
     if (!signatureHeader?.startsWith("sha256=")) return false;
     const expected = crypto
       .createHmac("sha256", appSecret)
