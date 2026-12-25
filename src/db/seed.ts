@@ -79,18 +79,28 @@ export async function seedDemoData() {
       [DEMO_TENANT_AE_ID]
     );
 
-    // Users (Owner, Staff, Read-Only for each tenant + Platform Admin)
+    // Users (Owner, Staff, Read-Only for each tenant)
     await client.query(
       `INSERT INTO users (tenant_id, mobile, name, role) VALUES
         ($1, '+919000000001', 'Dr. Arvind Rao (Owner)', 'owner'),
         ($1, '+919000000002', 'Priya Nair (Pharmacist)', 'staff'),
         ($1, '+919000000003', 'Vikram Audit (Read-Only)', 'read_only'),
         ($2, '+971500000001', 'Dr. Tariq Hassan (Owner)', 'owner'),
-        ($2, '+971500000002', 'Meera Menon (Pharmacist)', 'staff'),
-        (NULL, '+919999900000', 'PillLoop Platform Admin', 'platform_admin')
+        ($2, '+971500000002', 'Meera Menon (Pharmacist)', 'staff')
       ON CONFLICT (tenant_id, mobile) DO NOTHING`,
       [DEMO_TENANT_IN_ID, DEMO_TENANT_AE_ID]
     );
+
+    // Platform Admin (check existence since NULL tenant_id is distinct in composite unique)
+    const adminExists = await client.query(
+      "SELECT id FROM users WHERE tenant_id IS NULL AND mobile = '+919999900000' LIMIT 1"
+    );
+    if (adminExists.rowCount === 0) {
+      await client.query(
+        `INSERT INTO users (tenant_id, mobile, name, role)
+         VALUES (NULL, '+919999900000', 'PillLoop Platform Admin', 'platform_admin')`
+      );
+    }
 
     // Neutral utility templates for both tenants (EN + HI)
     for (const tenantId of [DEMO_TENANT_IN_ID, DEMO_TENANT_AE_ID]) {
@@ -320,6 +330,15 @@ export async function seedDemoData() {
           [DEMO_TENANT_AE_ID, mobile, aeNames[i]]
         );
         if (!pRes.rows[0]) continue;
+        await client.query(
+          `INSERT INTO consents (tenant_id, patient_id, consent_type, status, text_version, consent_text, channel)
+           VALUES ($1, $2, 'care', 'granted', 'v1.0', $3, 'whatsapp')`,
+          [
+            DEMO_TENANT_AE_ID,
+            pRes.rows[0].id,
+            "Al Noor Pharmacy & Clinic (Demo) will remind you about your medicine and refill. Tap YES to start, STOP anytime.",
+          ]
+        );
         const med = meds[i % meds.length];
         await client.query(
           `INSERT INTO schedules (tenant_id, patient_id, medicine_id, medicine_name, quantity, times_per_day, start_date, run_out_date, estimated_refill_value_minor)
@@ -357,13 +376,6 @@ export async function seedDemoData() {
          ($2, $4, $5, 'AED', 39900, 0, 1275, 85, 0, 41175, 'issued')
        ON CONFLICT (tenant_id, month_key) DO NOTHING`,
       [DEMO_TENANT_IN_ID, DEMO_TENANT_AE_ID, planIn.rows[0]?.id, planAe.rows[0]?.id, monthKey]
-    );
-
-    // Seed initial scheduler heartbeat
-    await client.query(
-      `INSERT INTO scheduler_heartbeats (worker_id, last_heartbeat_at, jobs_processed, dead_letter_count, status)
-       VALUES ('primary-scheduler', NOW(), 420, 0, 'healthy')
-       ON CONFLICT (worker_id) DO UPDATE SET last_heartbeat_at = NOW(), status = 'healthy'`
     );
 
     await recordAuditEvent(client, {
