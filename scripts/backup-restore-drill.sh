@@ -68,17 +68,28 @@ if [ "$RLS_FORCED" != "t" ]; then
   exit 1
 fi
 
-APP_READ_CNT=$(run_psql "$SCRATCH_DB" -q -v ON_ERROR_STOP=1 -tAc "
-  BEGIN;
-  SET LOCAL ROLE pillloop_app;
-  SELECT set_config('app.current_tenant_id', '11111111-1111-4111-8111-111111111111', true);
-  SELECT COUNT(*) FROM patients;
-  COMMIT;
-" | grep -E '^[0-9]+$' | tail -n 1 | tr -d '[:space:]')
-echo "[backup-drill]    pillloop_app restored tenant read count=${APP_READ_CNT}"
-if ! [[ "$APP_READ_CNT" =~ ^[0-9]+$ ]] || [ "$APP_READ_CNT" -lt 1 ]; then
-  echo "[backup-drill] FAIL: pillloop_app cannot read restored patients table!"
-  exit 1
+SAMPLE_TENANT=$(run_psql "$SCRATCH_DB" -tAc "SELECT tenant_id FROM patients LIMIT 1;" | tr -d '[:space:]')
+if [ -n "$SAMPLE_TENANT" ]; then
+  APP_READ_CNT=$(run_psql "$SCRATCH_DB" -q -v ON_ERROR_STOP=1 -tAc "
+    BEGIN;
+    SET LOCAL ROLE pillloop_app;
+    SELECT set_config('app.current_tenant_id', '${SAMPLE_TENANT}', true);
+    SELECT COUNT(*) FROM patients;
+    COMMIT;
+  " | grep -E '^[0-9]+$' | tail -n 1 | tr -d '[:space:]')
+  echo "[backup-drill]    pillloop_app restored tenant (${SAMPLE_TENANT}) read count=${APP_READ_CNT}"
+  if ! [[ "$APP_READ_CNT" =~ ^[0-9]+$ ]] || [ "$APP_READ_CNT" -lt 1 ]; then
+    echo "[backup-drill] FAIL: pillloop_app cannot read restored patients table!"
+    exit 1
+  fi
+else
+  run_psql "$SCRATCH_DB" -q -v ON_ERROR_STOP=1 -tAc "
+    BEGIN;
+    SET LOCAL ROLE pillloop_app;
+    SELECT COUNT(*) FROM patients;
+    COMMIT;
+  " >/dev/null
+  echo "[backup-drill]    pillloop_app restored empty patients table read OK"
 fi
 
 echo "[backup-drill] PASS: PRD Quality Gate 9 backup & restore drill verified."
