@@ -8,6 +8,9 @@
  *   4. Cleans up synthetic load-test tenants afterward
  */
 
+// Never dispatch synthetic load-test traffic to a live WhatsApp provider
+process.env.WHATSAPP_PROVIDER = "mock";
+
 import { withPlatformAdmin, withTenant } from "../src/lib/db";
 import { dispatchReminder } from "../src/lib/reminder-engine";
 import { performance } from "node:perf_hooks";
