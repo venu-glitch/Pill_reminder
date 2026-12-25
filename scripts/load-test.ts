@@ -9,10 +9,12 @@
  */
 
 import { withPlatformAdmin, withTenant } from "../src/lib/db";
+import { dispatchReminder } from "../src/lib/reminder-engine";
 import { performance } from "node:perf_hooks";
 
 const TENANT_COUNT = Number(process.env.LOAD_TEST_TENANTS || 100);
 const PATIENTS_PER_TENANT = Number(process.env.LOAD_TEST_PATIENTS_PER_TENANT || 300);
+const DISPATCH_SAMPLE_PER_TENANT = Number(process.env.LOAD_TEST_DISPATCH_SAMPLE || 10);
 
 async function runLoadTest() {
   console.log(
@@ -64,52 +66,158 @@ async function runLoadTest() {
       `[load-test] Seeded ${TENANT_COUNT} tenants × ${PATIENTS_PER_TENANT} patients (${TENANT_COUNT * PATIENTS_PER_TENANT} total) in ${seedMs} ms`
     );
 
-    // 2. Simulate reminder burst across 20 sampled tenants (6,000 queued/sent rows)
+    // 2. Dispatch real reminders via dispatchReminder (consent, guardrails, cost cap, idempotency, provider)
+    //    and seed open/done tasks across 20 sampled tenants so Today & Reports queries hit realistic data.
     const burstStart = performance.now();
     const sampleTenants = createdTenantIds.slice(0, 20);
+    let dispatchedCount = 0;
+
     await Promise.all(
-      sampleTenants.map((tenantId) =>
-        withTenant(tenantId, async (client) => {
+      sampleTenants.map(async (tenantId) => {
+        const sampleRows = await withTenant(tenantId, async (client) => {
+          // Disable quiet hours on synthetic tenant so real dispatchReminder sends regardless of wall-clock hour
           await client.query(
-            `INSERT INTO reminders (tenant_id, patient_id, schedule_id, reminder_type, idempotency_key, status, scheduled_for, sent_at, rendered_body)
-             SELECT $1::uuid, s.patient_id, s.id, 'dose_morning',
-                    'loadburst:' || $1::text || ':' || s.patient_id::text,
-                    'sent', NOW(), NOW(), 'Good morning! Take your Metformin 500mg.'
-             FROM schedules s
-             WHERE s.tenant_id = $1::uuid
-             ON CONFLICT (idempotency_key) DO NOTHING`,
+            `UPDATE tenants SET quiet_hours_enabled = FALSE WHERE id = $1`,
             [tenantId]
           );
-        })
-      )
+
+          // Seed 25 realistic tasks (open refills, help, missed_dose, and completed refills) per sampled tenant
+          await client.query(
+            `INSERT INTO tasks (tenant_id, patient_id, schedule_id, task_type, priority, status, summary, recovered_value_minor)
+             SELECT $1::uuid, s.patient_id, s.id,
+                    CASE WHEN rn % 3 = 0 THEN 'help' WHEN rn % 3 = 1 THEN 'refill' ELSE 'missed_dose' END,
+                    CASE WHEN rn % 3 = 0 THEN 1 ELSE 2 END,
+                    CASE WHEN rn <= 15 THEN 'open' ELSE 'done' END,
+                    'Synthetic load-test task #' || rn,
+                    CASE WHEN rn > 15 THEN 45000 ELSE 0 END
+             FROM (
+               SELECT id, patient_id, ROW_NUMBER() OVER () AS rn
+               FROM schedules
+               WHERE tenant_id = $1::uuid
+               LIMIT 25
+             ) s`,
+            [tenantId]
+          );
+
+          const res = await client.query(
+            `SELECT s.id AS schedule_id, s.patient_id, p.mobile, p.language
+             FROM schedules s
+             JOIN patients p ON p.id = s.patient_id
+             WHERE s.tenant_id = $1::uuid
+             LIMIT $2`,
+            [tenantId, DISPATCH_SAMPLE_PER_TENANT]
+          );
+          return res.rows as Array<{
+            schedule_id: string;
+            patient_id: string;
+            mobile: string;
+            language: "en" | "hi";
+          }>;
+        });
+
+        for (const row of sampleRows) {
+          const outcome = await dispatchReminder({
+            tenantId,
+            patientId: row.patient_id,
+            scheduleId: row.schedule_id,
+            reminderType: "dose_morning",
+            idempotencyKey: `loadtest:${tenantId}:${row.patient_id}`,
+            toMobile: row.mobile,
+            body: "Good morning! Time for your Metformin 500mg.",
+            buttons: [
+              { id: "taken", title: "Taken" },
+              { id: "missed", title: "Missed" },
+            ],
+          });
+          if (outcome.status === "sent") {
+            dispatchedCount += 1;
+          }
+        }
+      })
     );
     const burstMs = Math.round(performance.now() - burstStart);
     console.log(
-      `[load-test] Dispatched reminder burst (${sampleTenants.length * PATIENTS_PER_TENANT} reminders across ${sampleTenants.length} concurrent tenants) in ${burstMs} ms`
+      `[load-test] Dispatched ${dispatchedCount} reminders via dispatchReminder across ${sampleTenants.length} concurrent tenants in ${burstMs} ms`
     );
+    if (dispatchedCount === 0) {
+      throw new Error("Expected dispatchReminder to send at least 1 reminder during load test!");
+    }
 
-    // 3. Benchmark Today dashboard + Reports queries under 30,000-patient DB load (20 concurrent tenant reads)
+    // 3. Benchmark full Today dashboard (/api/tasks) + Reports (/api/reports) queries under 30,000-patient DB load
+    const monthKey = new Date().toISOString().slice(0, 7);
     const latenciesMs: number[] = [];
     await Promise.all(
       sampleTenants.map(async (tenantId) => {
         const q0 = performance.now();
         await withTenant(tenantId, async (client) => {
+          // Today inbox queries (matching src/app/api/tasks/route.ts)
           await client.query(
-            `SELECT COUNT(*)::int AS total_patients,
-                    COUNT(*) FILTER (WHERE status = 'active')::int AS active_patients
+            `SELECT name, currency, phone, kill_switch_active, cost_auto_paused
+             FROM tenants WHERE id = $1`,
+            [tenantId]
+          );
+          await client.query(
+            `SELECT tk.*, p.name AS patient_name, p.mobile AS patient_mobile, p.language AS patient_language,
+                    p.outbound_call_consent, s.medicine_name, s.quantity, s.run_out_date
+             FROM tasks tk
+             JOIN patients p ON p.id = tk.patient_id
+             LEFT JOIN schedules s ON s.id = tk.schedule_id
+             WHERE tk.status = 'open'
+             ORDER BY tk.priority ASC, tk.created_at DESC
+             LIMIT 100`
+          );
+          await client.query(
+            `SELECT
+               COUNT(*) FILTER (WHERE status = 'open' AND task_type = 'refill')::int AS refills_due,
+               COUNT(*) FILTER (WHERE status = 'open' AND task_type = 'help')::int AS help_requests,
+               COUNT(*) FILTER (WHERE status = 'open' AND task_type = 'missed_dose')::int AS missed_doses,
+               COALESCE(SUM(recovered_value_minor) FILTER (WHERE status = 'done' AND task_type = 'refill'), 0)::bigint AS revenue_recovered_minor
+             FROM tasks`
+          );
+
+          // Owner Reports queries (matching src/app/api/reports/route.ts)
+          await client.query(
+            `SELECT
+               COUNT(*)::int AS total_reminders,
+               COUNT(*) FILTER (WHERE status IN ('sent', 'delivered', 'read'))::int AS sent_count,
+               COUNT(*) FILTER (WHERE status IN ('delivered', 'read'))::int AS delivered_count,
+               COUNT(*) FILTER (WHERE status = 'read')::int AS read_count,
+               COUNT(*) FILTER (WHERE status IN ('failed', 'dead_letter'))::int AS failed_count,
+               COUNT(*) FILTER (WHERE status = 'suppressed')::int AS suppressed_count,
+               COUNT(*) FILTER (WHERE reminder_type IN ('refill_d3', 'refill_d1', 'refill_overdue2'))::int AS refill_reminders_sent
+             FROM reminders`
+          );
+          await client.query(
+            `SELECT
+               COUNT(*)::int AS total_patients,
+               COUNT(*) FILTER (WHERE status = 'active')::int AS active_patients,
+               COUNT(*) FILTER (WHERE status = 'opted_out')::int AS opted_out_patients,
+               COUNT(*) FILTER (WHERE care_consent = TRUE)::int AS care_consented,
+               COUNT(*) FILTER (WHERE marketing_consent = TRUE)::int AS marketing_consented
              FROM patients`
           );
           await client.query(
-            `SELECT tk.id, tk.task_type, tk.status, tk.summary, p.name
-             FROM tasks tk JOIN patients p ON p.id = tk.patient_id
-             WHERE tk.status = 'open'
-             ORDER BY tk.priority ASC, tk.created_at DESC
-             LIMIT 50`
+            `SELECT
+               COUNT(*) FILTER (WHERE action = 'taken')::int AS taken_count,
+               COUNT(*) FILTER (WHERE action = 'missed')::int AS missed_count,
+               COUNT(*) FILTER (WHERE action = 'refill')::int AS refill_requested_count,
+               COUNT(*) FILTER (WHERE action = 'help')::int AS help_count,
+               COUNT(*) FILTER (WHERE action = 'stop')::int AS stop_count
+             FROM replies`
           );
           await client.query(
-            `SELECT COUNT(*)::int AS sent_count,
-                    COUNT(*) FILTER (WHERE status IN ('delivered', 'read'))::int AS delivered_count
-             FROM reminders`
+            `SELECT month_key, utility_count, marketing_count, total_cost_minor, cap_minor, auto_paused_at
+             FROM message_costs
+             WHERE month_key = $1`,
+            [monthKey]
+          );
+          await client.query(
+            `SELECT id, month_key, currency, plan_fee_minor, evening_addon_fee_minor,
+                    message_passthrough_minor, utility_messages, marketing_messages,
+                    total_minor, status, issued_at
+             FROM invoices
+             ORDER BY month_key DESC
+             LIMIT 6`
           );
         });
         latenciesMs.push(performance.now() - q0);
