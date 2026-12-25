@@ -10,6 +10,7 @@ import {
   DispatchReminderInput,
   runRefillSweepForTenant,
 } from "../lib/reminder-engine";
+import { runDailyDoseSummaryForTenant } from "../lib/dose-engine";
 import { withPlatformAdmin, withTenant } from "../lib/db";
 import { getWhatsAppProvider } from "../lib/whatsapp";
 import { getCurrentHHMMInTimezone, isWithinQuietHours } from "../lib/schedule-math";
@@ -172,6 +173,8 @@ async function startWorker() {
       });
       for (const t of tenants) {
         await flushQueuedConsentInvites(t.id);
+        await runDailyDoseSummaryForTenant(t.id, "morning");
+        await runDailyDoseSummaryForTenant(t.id, "evening");
         await runRefillSweepForTenant(t.id);
       }
       await recordSchedulerHeartbeat(WORKER_ID, 0, 0);

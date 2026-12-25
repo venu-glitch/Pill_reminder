@@ -74,9 +74,14 @@ export default function TodayPage() {
       if (res.ok) {
         if (action === "confirm_ready") {
           setToast(
-            `Refill confirmed ready for ${task.patient_name}. Patient notified on WhatsApp & revenue recorded.`
+            json.notificationSent
+              ? `Refill confirmed ready for ${task.patient_name}. Patient notified on WhatsApp & revenue recorded.`
+              : `Refill confirmed ready for ${task.patient_name} & revenue recorded (WhatsApp notification not delivered${json.notificationReason ? `: ${json.notificationReason}` : ""}).`
           );
         } else if (action === "call") {
+          if (json.telHref) {
+            window.location.href = json.telHref;
+          }
           setToast(`Call logged for ${task.patient_name} (${task.patient_mobile}).`);
         } else {
           setToast(`Marked done for ${task.patient_name}.`);

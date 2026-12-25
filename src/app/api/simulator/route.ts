@@ -76,6 +76,15 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    if (
+      process.env.NODE_ENV === "production" &&
+      (process.env.WHATSAPP_PROVIDER || "mock") !== "mock"
+    ) {
+      return NextResponse.json(
+        { error: "WhatsApp simulator is disabled in production with a live provider" },
+        { status: 403 }
+      );
+    }
     const user = await requireAuth(req, ["owner", "staff"]);
     const tenantId = requireTenantId(user);
     const body = SimActionSchema.parse(await req.json());
@@ -104,15 +113,24 @@ export async function POST(req: NextRequest) {
     if (!info.patient || !info.tenant) {
       return NextResponse.json({ error: "Patient not found" }, { status: 404 });
     }
+    if (body.reminderType !== "consent_invite" && !info.schedule) {
+      return NextResponse.json(
+        { error: "Patient has no active medicine schedule to simulate this reminder" },
+        { status: 400 }
+      );
+    }
 
     const pack = getLanguagePack(info.patient.language || "en");
     const tpl = pack[body.reminderType];
-    const medName = info.schedule?.medicine_name || "Metformin 500mg";
+    const medName = info.schedule?.medicine_name || "";
+    const timeLabel = info.schedule?.morning_time || "08:00";
     const renderedBody = interpolate(tpl.body, {
       patientName: info.patient.name,
       pharmacyName: info.tenant.name,
       medicineName: medName,
-      scheduleLines: `• ${medName} (${info.schedule?.times_per_day || 1}/day · 08:00)`,
+      scheduleLines: info.schedule
+        ? `• ${medName} (${info.schedule.times_per_day}/day · ${timeLabel})`
+        : "",
     });
     const buttons = Object.entries(tpl.buttons).map(([id, title]) => ({
       id,

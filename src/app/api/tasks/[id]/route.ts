@@ -34,6 +34,9 @@ export async function PATCH(
       );
       const task = taskRes.rows[0];
       if (!task) return null;
+      if (task.status === "done") {
+        return { conflict: true as const };
+      }
 
       if (body.action === "call") {
         await client.query(
@@ -130,14 +133,22 @@ export async function PATCH(
     if (!outcome) {
       return NextResponse.json({ error: "Task not found" }, { status: 404 });
     }
+    if ("conflict" in outcome) {
+      return NextResponse.json(
+        { error: "Task is already completed" },
+        { status: 409 }
+      );
+    }
 
+    let notificationSent = false;
+    let notificationReason: string | undefined;
     if (outcome.notifyRefillReady) {
       const pack = getLanguagePack(outcome.language);
       const msgBody = interpolate(pack.refill_ready.body, {
         pharmacyName: outcome.pharmacyName,
         pharmacyPhone: outcome.pharmacyPhone,
       });
-      await dispatchReminder({
+      const dispatchRes = await dispatchReminder({
         tenantId,
         patientId: outcome.patientId,
         reminderType: "refill_ready",
@@ -148,9 +159,18 @@ export async function PATCH(
         ],
         bypassQuietHours: true,
       });
+      notificationSent = Boolean("sent" in dispatchRes && dispatchRes.sent);
+      if (!notificationSent && "reason" in dispatchRes) {
+        notificationReason = String(dispatchRes.reason);
+      }
     }
 
-    return NextResponse.json({ ok: true, ...outcome });
+    return NextResponse.json({
+      ok: true,
+      ...outcome,
+      notificationSent,
+      notificationReason,
+    });
   } catch (err) {
     if (err instanceof AuthError) {
       return NextResponse.json({ error: err.message }, { status: err.status });
