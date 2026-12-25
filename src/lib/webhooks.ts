@@ -43,8 +43,8 @@ function classifyReplyAction(
       raw === "बंद करें" ||
       raw === "बंद करें (stop)" ||
       /^please\s+stop[.!,\s]*$/i.test(raw) ||
-      /^stop(?:\s+(?:reminders|messages|whatsapp|all|this))?[.!,\s]*$/i.test(raw) ||
-      /^please\s+stop(?:\s+(?:sending|my|these|all|whatsapp))?\s+(?:reminders|messages)\b/i.test(raw))
+      /^(?:please\s+)?stop(?:\s+(?:sending|me|my|these|all|whatsapp|reminders|messages|this))+[.!,\s]*$/i.test(raw) ||
+      /^stop[.!,\s]*$/i.test(raw))
   ) {
     return "stop";
   }

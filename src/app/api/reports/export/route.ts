@@ -5,7 +5,8 @@ import { recordAuditEvent } from "@/lib/audit";
 
 function csvCell(val: unknown): string {
   let s = String(val ?? "");
-  if (/^[=+\-@\t\r]/.test(s)) {
+  const isE164Phone = /^\+\d{7,15}$/.test(s);
+  if (!isE164Phone && /^[=+\-@\t\r]/.test(s)) {
     s = `'${s}`;
   }
   if (/[",\n\r]/.test(s)) {

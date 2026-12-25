@@ -189,10 +189,10 @@ async function startWorker() {
         const hhmm = getCurrentHHMMInTimezone(t.timezone || "Asia/Kolkata", now);
         const morningTarget = t.default_morning_time || "08:00";
         const eveningTarget = t.default_evening_time || "20:00";
-        if (hhmm >= morningTarget && hhmm < "12:00") {
+        if (hhmm >= morningTarget) {
           await runDailyDoseSummaryForTenant(t.id, "morning");
         }
-        if (t.evening_reminder_addon && hhmm >= eveningTarget && hhmm < "22:00") {
+        if (t.evening_reminder_addon && hhmm >= eveningTarget) {
           await runDailyDoseSummaryForTenant(t.id, "evening");
         }
         await runRefillSweepForTenant(t.id);
