@@ -2,6 +2,7 @@
 # PRD Quality Gate 9: Backup & Restore Drill
 # Runs a real pg_dump -> restore into a scratch DB -> verifies row counts & RLS -> cleans up.
 set -euo pipefail
+umask 077
 
 PGHOST="${PGHOST:-127.0.0.1}"
 PGPORT="${PGPORT:-5433}"
@@ -9,15 +10,16 @@ PGUSER="${PGUSER:-pillloop_admin}"
 PGPASSWORD="${PGPASSWORD:-pillloop_dev_password}"
 SOURCE_DB="${SOURCE_DB:-pillloop}"
 SCRATCH_DB="pillloop_restore_drill_$(date +%s)"
-DUMP_FILE="/tmp/${SCRATCH_DB}.sql"
+DUMP_FILE=$(mktemp "/tmp/${SCRATCH_DB}_XXXXXX.sql")
+chmod 600 "$DUMP_FILE"
 
 export PGPASSWORD
 
 run_pg_dump() {
   if command -v pg_dump >/dev/null 2>&1; then
-    pg_dump -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$SOURCE_DB" --no-owner --no-acl
+    pg_dump -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$SOURCE_DB" --no-owner
   else
-    docker compose exec -T postgres pg_dump -U "$PGUSER" -d "$SOURCE_DB" --no-owner --no-acl
+    docker compose exec -T postgres pg_dump -U "$PGUSER" -d "$SOURCE_DB" --no-owner
   fi
 }
 
@@ -31,17 +33,17 @@ run_psql() {
   fi
 }
 
-echo "[backup-drill] 1. Dumping ${SOURCE_DB}..."
-run_pg_dump > "$DUMP_FILE"
-DUMP_SIZE=$(wc -c < "$DUMP_FILE")
-echo "[backup-drill]    Dump written: ${DUMP_FILE} (${DUMP_SIZE} bytes)"
-
 cleanup() {
   echo "[backup-drill] 5. Cleaning up scratch DB ${SCRATCH_DB} and dump file..."
   run_psql postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS ${SCRATCH_DB};" >/dev/null 2>&1 || true
   rm -f "$DUMP_FILE"
 }
 trap cleanup EXIT
+
+echo "[backup-drill] 1. Dumping ${SOURCE_DB}..."
+run_pg_dump > "$DUMP_FILE"
+DUMP_SIZE=$(wc -c < "$DUMP_FILE")
+echo "[backup-drill]    Dump written: ${DUMP_FILE} (${DUMP_SIZE} bytes, mode 0600)"
 
 echo "[backup-drill] 2. Creating scratch database ${SCRATCH_DB}..."
 run_psql postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE ${SCRATCH_DB};" >/dev/null
@@ -63,6 +65,19 @@ done
 RLS_FORCED=$(run_psql "$SCRATCH_DB" -tAc "SELECT relforcerowsecurity FROM pg_class WHERE relname = 'patients';" | tr -d '[:space:]')
 if [ "$RLS_FORCED" != "t" ]; then
   echo "[backup-drill] FAIL: RLS not forced on restored patients table!"
+  exit 1
+fi
+
+APP_READ_CNT=$(run_psql "$SCRATCH_DB" -q -v ON_ERROR_STOP=1 -tAc "
+  BEGIN;
+  SET LOCAL ROLE pillloop_app;
+  SELECT set_config('app.current_tenant_id', '11111111-1111-4111-8111-111111111111', true);
+  SELECT COUNT(*) FROM patients;
+  COMMIT;
+" | grep -E '^[0-9]+$' | tail -n 1 | tr -d '[:space:]')
+echo "[backup-drill]    pillloop_app restored tenant read count=${APP_READ_CNT}"
+if ! [[ "$APP_READ_CNT" =~ ^[0-9]+$ ]] || [ "$APP_READ_CNT" -lt 1 ]; then
+  echo "[backup-drill] FAIL: pillloop_app cannot read restored patients table!"
   exit 1
 fi
 
