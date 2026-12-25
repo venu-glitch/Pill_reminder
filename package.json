@@ -11,7 +11,9 @@
     "db:migrate": "tsx src/db/migrate.ts",
     "db:seed": "tsx src/db/seed.ts",
     "worker": "tsx src/workers/reminder-worker.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "load-test": "tsx scripts/load-test.ts",
+    "backup-drill": "bash scripts/backup-restore-drill.sh"
   },
   "dependencies": {
     "bullmq": "^5.34.8",
@@ -37,5 +39,8 @@
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
     "vitest": "^2.1.8"
+  },
+  "overrides": {
+    "magic-string": "0.30.17"
   }
 }
