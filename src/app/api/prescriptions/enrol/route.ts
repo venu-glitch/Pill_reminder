@@ -21,7 +21,8 @@ export async function GET(req: NextRequest) {
 
     const rows = await withTenant(tenantId, async (client) => {
       const res = await client.query(
-        `SELECT id, token, rx_reference, source, patient_name, patient_mobile,
+        `SELECT id, ${user.role === "read_only" ? "NULL::text AS token" : "token"},
+                rx_reference, source, patient_name, patient_mobile,
                 medicines_json, status, qr_opened_at, activated_at,
                 activated_patient_id, referred_reason, expires_at, created_at
          FROM prescription_enrolments

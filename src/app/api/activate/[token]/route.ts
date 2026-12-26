@@ -50,7 +50,7 @@ export async function GET(
       return NextResponse.json({ error: "Activation link not found or expired" }, { status: 404 });
     }
 
-    if (new Date(found.expires_at).getTime() < Date.now() && found.status !== "activated") {
+    if (new Date(found.expires_at).getTime() < Date.now()) {
       return NextResponse.json({ error: "This prescription activation link has expired" }, { status: 410 });
     }
 
@@ -65,9 +65,10 @@ export async function GET(
       return t.rows[0];
     });
 
-    const medicines: StoredMedicine[] = Array.isArray(found.medicines_json)
-      ? found.medicines_json
-      : [];
+    const isFinalized =
+      found.status === "activated" || found.status === "referred_to_pharmacy";
+    const medicines: StoredMedicine[] =
+      !isFinalized && Array.isArray(found.medicines_json) ? found.medicines_json : [];
     const hasMissingDirections = medicines.some(
       (m) => !m.prescribedDirections || m.prescribedDirections.trim().length === 0
     );
@@ -77,8 +78,8 @@ export async function GET(
         id: found.id,
         rxReference: found.rx_reference,
         source: found.source,
-        patientName: found.patient_name,
-        patientMobile: found.patient_mobile,
+        patientName: isFinalized ? null : found.patient_name,
+        patientMobile: isFinalized ? null : found.patient_mobile,
         medicines,
         status: found.status,
         hasMissingDirections,
@@ -264,6 +265,35 @@ export async function POST(
       }
 
       const mobile = normalizeMobile(rawMobile, tenant.country_code || "CA");
+
+      // Prevent unverified mobile spoofing / overwriting another patient's consent & preferences
+      if (enrolment.patient_mobile) {
+        const expectedMobile = normalizeMobile(enrolment.patient_mobile, tenant.country_code || "CA");
+        if (mobile !== expectedMobile) {
+          return {
+            errorStatus: 403,
+            errorBody: {
+              error:
+                "Mobile number does not match the pharmacy dispensing record for this prescription. Please contact your pharmacy.",
+            },
+          };
+        }
+      } else {
+        const existingPatient = await client.query(
+          `SELECT id FROM patients WHERE tenant_id = $1 AND mobile = $2 LIMIT 1`,
+          [tenantId, mobile]
+        );
+        if (existingPatient.rows[0]) {
+          return {
+            errorStatus: 409,
+            errorBody: {
+              error:
+                "This mobile number is already registered. Ask your pharmacy to issue a prescription link bound to your mobile number.",
+            },
+          };
+        }
+      }
+
       const patientTz = String(body.timezone || tenant.timezone || "America/Toronto");
       const hideMedicineName = body.hideMedicineNameInAlerts !== false; // Default TRUE for lock-screen privacy
       const refillPromptsEnabled = Boolean(body.refillPromptsEnabled); // Optional & separate (default FALSE)
