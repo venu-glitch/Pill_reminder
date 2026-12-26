@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "node:crypto";
 import { processWhatsAppWebhook } from "@/lib/webhooks";
+import { withPlatformAdmin } from "@/lib/db";
+import { normalizeMobile } from "@/lib/auth";
 
 function verifySmsWebhookSecret(req: NextRequest): boolean {
   const expected = process.env.SMS_WEBHOOK_SECRET;
@@ -27,6 +29,7 @@ export async function POST(req: NextRequest) {
   try {
     const contentType = req.headers.get("content-type") || "";
     let fromMobile = "";
+    let toMobile = "";
     let text = "";
     let tenantId: string | undefined;
     let providerMessageId: string | undefined;
@@ -34,6 +37,7 @@ export async function POST(req: NextRequest) {
     if (contentType.includes("application/x-www-form-urlencoded")) {
       const params = new URLSearchParams(await req.text());
       fromMobile = params.get("From") || params.get("from") || "";
+      toMobile = params.get("To") || params.get("to") || "";
       text = params.get("Body") || params.get("body") || params.get("text") || "";
       tenantId = params.get("tenantId") || undefined;
       providerMessageId = params.get("MessageSid") || params.get("id") || undefined;
@@ -42,6 +46,9 @@ export async function POST(req: NextRequest) {
         from?: string;
         fromMobile?: string;
         From?: string;
+        to?: string;
+        toMobile?: string;
+        To?: string;
         text?: string;
         body?: string;
         Body?: string;
@@ -50,6 +57,7 @@ export async function POST(req: NextRequest) {
         MessageSid?: string;
       };
       fromMobile = json.fromMobile || json.from || json.From || "";
+      toMobile = json.toMobile || json.to || json.To || "";
       text = json.text || json.body || json.Body || "";
       tenantId = json.tenantId;
       providerMessageId = json.messageId || json.MessageSid;
@@ -60,6 +68,21 @@ export async function POST(req: NextRequest) {
         { error: "Both sender mobile (from) and message text (text/Body) are required" },
         { status: 400 }
       );
+    }
+
+    // Resolve tenant by SMS destination number (To) when tenantId is not explicitly supplied
+    if (!tenantId && toMobile) {
+      const normalizedTo = normalizeMobile(toMobile);
+      const matched = await withPlatformAdmin(async (client) => {
+        const res = await client.query(
+          `SELECT id FROM tenants WHERE phone = $1 OR phone = $2 LIMIT 1`,
+          [normalizedTo, toMobile.trim()]
+        );
+        return res.rows[0]?.id as string | undefined;
+      });
+      if (matched) {
+        tenantId = matched;
+      }
     }
 
     const result = await processWhatsAppWebhook({
