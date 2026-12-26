@@ -403,6 +403,7 @@ export async function runRefillSweepForTenant(
       `SELECT s.id AS schedule_id, s.medicine_name, s.run_out_date::text AS run_out_date,
               p.id AS patient_id, p.name AS patient_name, p.mobile AS patient_mobile,
               p.language, p.prefer_voice_note,
+              p.hide_medicine_name_in_alerts, p.preferred_channel,
               cg.id AS caregiver_id, cg.name AS caregiver_name, cg.mobile AS caregiver_mobile,
               cg.language AS caregiver_language
        FROM schedules s
@@ -411,6 +412,7 @@ export async function runRefillSweepForTenant(
        WHERE s.status = 'active'
          AND p.status = 'active'
          AND p.care_consent = TRUE
+         AND p.refill_prompts_enabled = TRUE
          AND s.run_out_date IN ($1::date, $2::date, $3::date)`,
       [targetD3, targetD1, targetOverdue2]
     );
@@ -438,11 +440,14 @@ export async function runRefillSweepForTenant(
 
     const pack = getLanguagePack(row.language || "en");
     const tpl = pack[reminderType];
-    const body = interpolate(tpl.body, {
-      pharmacyName: candidates.tenant.name,
-      medicineName: row.medicine_name,
-      patientName: row.patient_name,
-    });
+    const hideMedName = row.hide_medicine_name_in_alerts !== false;
+    const body = hideMedName
+      ? `Hello from ${candidates.tenant.name}. One of your prescribed medicines is due for a refill. Reply Refill to request a pickup from ${candidates.tenant.name}.`
+      : interpolate(tpl.body, {
+          pharmacyName: candidates.tenant.name,
+          medicineName: row.medicine_name,
+          patientName: row.patient_name,
+        });
     const buttons: WhatsAppButton[] = Object.entries(tpl.buttons).map(
       ([id, title]) => ({ id, title })
     );
@@ -452,6 +457,7 @@ export async function runRefillSweepForTenant(
       tenantId,
       patientId: row.patient_id,
       scheduleId: row.schedule_id,
+      channel: row.preferred_channel || "whatsapp",
       reminderType,
       idempotencyKey,
       body,
