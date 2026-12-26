@@ -39,6 +39,12 @@ interface ReportPayload {
     care_consented: number;
     marketing_consented: number;
   };
+  rxFunnel?: {
+    invitations_total: number;
+    qr_opens_total: number;
+    activations_total: number;
+    referred_to_pharmacy_total: number;
+  };
   costMeter: {
     month_key: string;
     utility_count: number;
@@ -146,6 +152,49 @@ export default function ReportsPage() {
               </div>
             </div>
           </div>
+
+          {/* Prescription-Triggered Onboarding Funnel (Section 5 & 9) */}
+          {data.rxFunnel && (
+            <div className="rounded-2xl border border-slate-200 bg-white p-5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">
+                    Prescription-Triggered Activation Funnel
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Invitations → QR Opens → Schedule Confirmed &amp; Consented (responses are
+                    self-reported, not clinical proof).
+                  </p>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="rounded-xl bg-slate-50 p-3">
+                  <div className="text-xs text-slate-500">Rx Invitations</div>
+                  <div className="text-lg font-bold text-slate-900">
+                    {data.rxFunnel.invitations_total}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-slate-50 p-3">
+                  <div className="text-xs text-slate-500">QR Opens</div>
+                  <div className="text-lg font-bold text-slate-900">
+                    {data.rxFunnel.qr_opens_total}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-emerald-50 p-3">
+                  <div className="text-xs text-emerald-700">Activated &amp; Confirmed</div>
+                  <div className="text-lg font-bold text-emerald-900">
+                    {data.rxFunnel.activations_total}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-amber-50 p-3">
+                  <div className="text-xs text-amber-800">Referred to Pharmacy</div>
+                  <div className="text-lg font-bold text-amber-950">
+                    {data.rxFunnel.referred_to_pharmacy_total}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* WhatsApp Message Cost Meter */}
           <div className="rounded-2xl border border-slate-200 bg-white p-5">

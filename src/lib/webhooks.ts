@@ -29,6 +29,9 @@ function classifyReplyAction(
   | "start_qr"
   | "taken"
   | "missed"
+  | "remind_later"
+  | "pause"
+  | "resume"
   | "help"
   | "refill"
   | "call_pharmacy"
@@ -56,7 +59,18 @@ function classifyReplyAction(
   }
   if (raw === "taken" || raw.includes("लिया")) return "taken";
   if (raw === "missed" || raw.includes("छूट")) return "missed";
-  if (raw === "help" || raw.includes("मदद")) return "help";
+  if (
+    raw === "remind_later" ||
+    raw === "snooze" ||
+    raw.includes("remind me later") ||
+    raw.includes("remind later") ||
+    raw.includes("बाद में")
+  ) {
+    return "remind_later";
+  }
+  if (raw === "pause" || raw === "pause reminders") return "pause";
+  if (raw === "resume" || raw === "resume reminders") return "resume";
+  if (raw === "help" || raw.includes("need help") || raw.includes("मदद")) return "help";
   if (raw === "refill" || raw.includes("रिफिल")) return "refill";
   if (raw === "call_pharmacy" || raw.includes("call") || raw.includes("कॉल")) {
     return "call_pharmacy";
@@ -288,7 +302,50 @@ export async function processWhatsAppWebhook(payload: IncomingWebhookPayload) {
         "UPDATE schedules SET consecutive_missed = 0, updated_at = NOW() WHERE id = $1",
         [activeSchedule.id]
       );
-      return { handled: true, action: "taken", patientId: patient.id };
+      return { handled: true, action: "taken", selfReported: true, patientId: patient.id };
+    }
+
+    if (action === "remind_later") {
+      await recordAuditEvent(client, {
+        tenantId,
+        action: "reminder.snoozed",
+        entityType: "patient",
+        entityId: patient.id,
+        details: { snoozeMinutes: 30, selfReported: true },
+      });
+      return { handled: true, action: "remind_later", snoozeMinutes: 30, patientId: patient.id };
+    }
+
+    if (action === "pause") {
+      await client.query(
+        `UPDATE patients SET status = 'paused', updated_at = NOW() WHERE id = $1`,
+        [patient.id]
+      );
+      await recordAuditEvent(client, {
+        tenantId,
+        action: "patient.reminders_paused",
+        entityType: "patient",
+        entityId: patient.id,
+        details: { channel: patient.preferred_channel || "whatsapp" },
+      });
+      return { handled: true, action: "pause", patientId: patient.id };
+    }
+
+    if (action === "resume") {
+      if (patient.care_consent) {
+        await client.query(
+          `UPDATE patients SET status = 'active', updated_at = NOW() WHERE id = $1`,
+          [patient.id]
+        );
+        await recordAuditEvent(client, {
+          tenantId,
+          action: "patient.reminders_resumed",
+          entityType: "patient",
+          entityId: patient.id,
+          details: { channel: patient.preferred_channel || "whatsapp" },
+        });
+      }
+      return { handled: true, action: "resume", patientId: patient.id };
     }
 
     if (action === "missed" && activeSchedule) {

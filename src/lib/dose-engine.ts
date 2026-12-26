@@ -3,6 +3,7 @@ import { dispatchReminder } from "./reminder-engine";
 import { getTodayInTimezone } from "./schedule-math";
 import { getLanguagePack, interpolate } from "@/i18n";
 import { WhatsAppButton } from "./whatsapp";
+import { buildNeutralLockScreenReminder } from "./channels";
 
 /**
  * Sends capped daily dose summary:
@@ -33,6 +34,7 @@ export async function runDailyDoseSummaryForTenant(
 
     const rowsRes = await client.query(
       `SELECT p.id AS patient_id, p.name AS patient_name, p.mobile, p.language, p.prefer_voice_note,
+              p.hide_medicine_name_in_alerts, p.preferred_channel,
               json_agg(json_build_object(
                 'scheduleId', s.id,
                 'medicineName', s.medicine_name,
@@ -72,22 +74,32 @@ export async function runDailyDoseSummaryForTenant(
       )
       .join("\n");
 
-    const body = interpolate(tpl.body, {
-      patientName: p.patient_name,
-      pharmacyName: data.tenant.name,
-      scheduleLines,
-    });
+    const hideMedName = p.hide_medicine_name_in_alerts !== false;
+    const body = hideMedName
+      ? buildNeutralLockScreenReminder(data.tenant.name)
+      : interpolate(tpl.body, {
+          patientName: p.patient_name,
+          pharmacyName: data.tenant.name,
+          scheduleLines,
+        });
 
-    const buttons: WhatsAppButton[] = [
-      { id: "taken", title: tpl.buttons.taken },
-      { id: "missed", title: tpl.buttons.missed },
-      { id: "help", title: tpl.buttons.help },
-    ];
+    const buttons: WhatsAppButton[] = hideMedName
+      ? [
+          { id: "taken", title: "Taken" },
+          { id: "remind_later", title: "Remind me later" },
+          { id: "help", title: "I need help" },
+        ]
+      : [
+          { id: "taken", title: tpl.buttons.taken },
+          { id: "missed", title: tpl.buttons.missed },
+          { id: "help", title: tpl.buttons.help },
+        ];
 
     const res = await dispatchReminder({
       tenantId,
       patientId: p.patient_id,
       scheduleId: p.schedules[0]?.scheduleId ?? null,
+      channel: p.preferred_channel || "whatsapp",
       reminderType,
       idempotencyKey: `${reminderType}:${p.patient_id}:${data.todayIso}`,
       body,

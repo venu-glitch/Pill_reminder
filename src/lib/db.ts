@@ -95,6 +95,31 @@ export async function withAuthLookup<T>(
   }
 }
 
+export async function withActivationToken<T>(
+  token: string,
+  fn: (client: PoolClient) => Promise<T>
+): Promise<T> {
+  if (!token || token.length < 16) {
+    throw new Error("Invalid activation token");
+  }
+  const client = await getAppPool().connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT set_config('app.is_platform_admin', 'false', true)");
+    await client.query("SELECT set_config('app.auth_lookup', 'false', true)");
+    await client.query("SELECT set_config('app.current_tenant_id', '', true)");
+    await client.query("SELECT set_config('app.activation_token', $1, true)", [token]);
+    const result = await fn(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 export async function closeAppPool(): Promise<void> {
   if (global.__pillloopAppPool) {
     await global.__pillloopAppPool.end();

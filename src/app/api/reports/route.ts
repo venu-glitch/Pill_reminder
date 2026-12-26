@@ -45,10 +45,21 @@ export async function GET(req: NextRequest) {
         `SELECT
            COUNT(*) FILTER (WHERE action = 'taken')::int AS taken_count,
            COUNT(*) FILTER (WHERE action = 'missed')::int AS missed_count,
+           COUNT(*) FILTER (WHERE action = 'remind_later')::int AS remind_later_count,
+           COUNT(*) FILTER (WHERE action = 'pause')::int AS pause_count,
            COUNT(*) FILTER (WHERE action = 'refill')::int AS refill_requested_count,
            COUNT(*) FILTER (WHERE action = 'help')::int AS help_count,
            COUNT(*) FILTER (WHERE action = 'stop')::int AS stop_count
          FROM replies`
+      );
+
+      const rxFunnelRes = await client.query(
+        `SELECT
+           COUNT(*)::int AS invitations_total,
+           COUNT(*) FILTER (WHERE qr_opened_at IS NOT NULL OR status IN ('qr_opened', 'activated', 'referred_to_pharmacy'))::int AS qr_opens_total,
+           COUNT(*) FILTER (WHERE status = 'activated')::int AS activations_total,
+           COUNT(*) FILTER (WHERE status = 'referred_to_pharmacy')::int AS referred_to_pharmacy_total
+         FROM prescription_enrolments`
       );
 
       const revenueStats = await client.query(
@@ -111,6 +122,7 @@ export async function GET(req: NextRequest) {
         reminders: rs,
         patients: ps,
         replies: rep,
+        rxFunnel: rxFunnelRes.rows[0],
         costMeter: costRes.rows[0] || {
           month_key: monthKey,
           utility_count: 0,

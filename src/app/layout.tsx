@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Pill Reminder — Pharmacy WhatsApp Pill & Refill Reminders",
+  title: "Pill Reminder — Pharmacy Prescription-Triggered Medication Reminders",
   description:
-    "White-label WhatsApp pill & refill reminder platform for pharmacies and hospitals (India first, Dubai-ready).",
+    "White-label prescription-triggered medication reminder platform for pharmacies (Canada, UAE & India).",
+  manifest: "/manifest.json",
 };
 
 export default function RootLayout({
