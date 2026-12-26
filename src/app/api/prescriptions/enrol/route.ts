@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "node:crypto";
 import QRCode from "qrcode";
-import { AuthError, requireAuth, requireTenantId } from "@/lib/auth";
+import { AuthError, normalizeMobile, requireAuth, requireTenantId } from "@/lib/auth";
 import { withTenant } from "@/lib/db";
 import { recordAuditEvent } from "@/lib/audit";
 
@@ -87,6 +87,10 @@ export async function POST(req: NextRequest) {
       );
       const tenant = tRes.rows[0];
 
+      const normalizedPatientMobile = body.patientMobile
+        ? normalizeMobile(String(body.patientMobile).trim(), tenant?.country_code || "CA")
+        : null;
+
       const ins = await client.query(
         `INSERT INTO prescription_enrolments (
           tenant_id, token, rx_reference, source, patient_name, patient_mobile,
@@ -99,7 +103,7 @@ export async function POST(req: NextRequest) {
           rxReference,
           source,
           body.patientName ? String(body.patientName).trim() : null,
-          body.patientMobile ? String(body.patientMobile).trim() : null,
+          normalizedPatientMobile,
           JSON.stringify(medicines),
           expiresAt.toISOString(),
           user.id,
