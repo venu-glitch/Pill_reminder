@@ -66,7 +66,7 @@ export async function GET(req: NextRequest) {
       status: 200,
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="pillloop-report-${tenantId.slice(0, 8)}.csv"`,
+        "Content-Disposition": `attachment; filename="pill-reminder-report-${tenantId.slice(0, 8)}.csv"`,
       },
     });
   } catch (err) {

@@ -98,7 +98,7 @@ export async function seedDemoData() {
     if (adminExists.rowCount === 0) {
       await client.query(
         `INSERT INTO users (tenant_id, mobile, name, role)
-         VALUES (NULL, '+919999900000', 'PillLoop Platform Admin', 'platform_admin')`
+         VALUES (NULL, '+919999900000', 'Pill Reminder Platform Admin', 'platform_admin')`
       );
     }
 

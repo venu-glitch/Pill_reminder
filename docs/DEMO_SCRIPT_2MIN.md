@@ -1,4 +1,4 @@
-# PillLoop 2-Minute Pharmacy Owner Demo Script (Synthetic Data Only)
+# Pill Reminder 2-Minute Pharmacy Owner Demo Script (Synthetic Data Only)
 
 > Uses the pre-seeded **Arogya Care Pharmacy (Hyderabad, INR)** demo tenant (50 synthetic patients, zero real patient data). Also available: **Al Noor Pharmacy & Clinic (Dubai, AED)**.
 

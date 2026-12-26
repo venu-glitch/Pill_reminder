@@ -121,7 +121,7 @@ export async function POST(req: NextRequest) {
         return {
           status: 422,
           body: {
-            error: "Blocked by PillLoop marketing guardrails",
+            error: "Blocked by Pill Reminder marketing guardrails",
             blocked: true,
             violations: guard.violations,
             campaign: blocked.rows[0],

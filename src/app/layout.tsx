@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "PillLoop — Pharmacy WhatsApp Pill & Refill Reminders",
+  title: "Pill Reminder — Pharmacy WhatsApp Pill & Refill Reminders",
   description:
     "White-label WhatsApp pill & refill reminder platform for pharmacies and hospitals (India first, Dubai-ready).",
 };

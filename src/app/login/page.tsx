@@ -73,10 +73,10 @@ export default function LoginPage() {
       <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="mb-6 flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-700 text-lg font-bold text-white">
-            PL
+            PR
           </div>
           <div>
-            <h1 className="text-xl font-bold text-slate-900">PillLoop</h1>
+            <h1 className="text-xl font-bold text-slate-900">Pill Reminder</h1>
             <p className="text-xs text-slate-500">
               Staff OTP Login · No password to forget
             </p>

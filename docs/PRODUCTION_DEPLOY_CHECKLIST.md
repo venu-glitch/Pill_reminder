@@ -1,4 +1,4 @@
-# PillLoop Production Deployment Checklist (India First, Dubai-Ready)
+# Pill Reminder Production Deployment Checklist (India First, Dubai-Ready)
 
 > **Honest Maturity Notice**: Design target 10/10. Proven today 1/10 — proven only rises with real pharmacy use, delivery data, and renewals. Do not claim 10/10 proven in sales material.
 
