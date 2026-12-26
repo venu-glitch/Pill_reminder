@@ -97,7 +97,7 @@ export async function PATCH(
                    WHEN course_end_date IS NOT NULL THEN GREATEST(course_end_date, $2::date)
                    ELSE NULL
                  END,
-                 status = 'active',
+                 status = CASE WHEN status = 'completed' THEN 'active' ELSE status END,
                  last_refill_confirmed_at = NOW(),
                  consecutive_missed = 0,
                  updated_at = NOW()
