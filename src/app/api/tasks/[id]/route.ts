@@ -91,8 +91,16 @@ export async function PATCH(
           );
           await client.query(
             `UPDATE schedules
-             SET start_date = $1, run_out_date = $2, last_refill_confirmed_at = NOW(),
-                 consecutive_missed = 0, updated_at = NOW()
+             SET start_date = $1,
+                 run_out_date = $2,
+                 course_end_date = CASE
+                   WHEN course_end_date IS NOT NULL THEN GREATEST(course_end_date, $2::date)
+                   ELSE NULL
+                 END,
+                 status = 'active',
+                 last_refill_confirmed_at = NOW(),
+                 consecutive_missed = 0,
+                 updated_at = NOW()
              WHERE id = $3`,
             [nextCalc.startDate, nextCalc.runOutDate, sched.id]
           );
