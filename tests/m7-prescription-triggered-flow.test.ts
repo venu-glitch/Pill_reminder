@@ -121,10 +121,15 @@ describe("Revised Concept: Prescription-Triggered Medication Reminders Flow (Can
 
     // 5. Daily dose summary sends NEUTRAL lock-screen reminder (no medicine name exposed) over SMS
     const doseStats = await runDailyDoseSummaryForTenant(DEMO_TENANT_CA_ID, "morning", {
-      todayIsoOverride: `2099-01-${String((Date.now() % 28) + 1).padStart(2, "0")}`,
       bypassQuietHours: true,
     });
     expect(doseStats.sent).toBeGreaterThanOrEqual(1);
+
+    // Evening confirmed time (20:00) also sends even without tenant evening_reminder_addon
+    const eveningStats = await runDailyDoseSummaryForTenant(DEMO_TENANT_CA_ID, "evening", {
+      bypassQuietHours: true,
+    });
+    expect(eveningStats.sent).toBeGreaterThanOrEqual(1);
 
     const sentReminder = await withTenant(DEMO_TENANT_CA_ID, async (client) => {
       const r = await client.query(
