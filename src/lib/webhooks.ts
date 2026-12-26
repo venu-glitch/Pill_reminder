@@ -2,6 +2,8 @@ import { withPlatformAdmin, withTenant } from "./db";
 import { recordAuditEvent } from "./audit";
 import { normalizeMobile } from "./auth";
 import { dispatchReminder } from "./reminder-engine";
+import { enqueueReminderJob } from "./queue";
+import { buildNeutralLockScreenReminder } from "./channels";
 import { getLanguagePack, interpolate } from "@/i18n";
 
 export interface IncomingWebhookPayload {
@@ -306,14 +308,47 @@ export async function processWhatsAppWebhook(payload: IncomingWebhookPayload) {
     }
 
     if (action === "remind_later") {
+      const snoozeMinutes = 30;
+      const snoozeKey = `dose_snooze:${patient.id}:${Math.floor(Date.now() / (snoozeMinutes * 60 * 1000))}`;
+      const tRes = await client.query("SELECT name FROM tenants WHERE id = $1", [tenantId]);
+      const pharmacyName = tRes.rows[0]?.name || "Your Pharmacy";
+      let scheduled = false;
+      try {
+        await enqueueReminderJob(
+          {
+            tenantId,
+            patientId: patient.id,
+            scheduleId: activeSchedule?.id ?? null,
+            channel: patient.preferred_channel || "whatsapp",
+            reminderType: "dose_snooze",
+            idempotencyKey: snoozeKey,
+            body: buildNeutralLockScreenReminder(pharmacyName),
+            buttons: [
+              { id: "taken", title: "Taken" },
+              { id: "remind_later", title: "Remind me later" },
+              { id: "help", title: "I need help" },
+            ],
+          },
+          snoozeMinutes * 60 * 1000
+        );
+        scheduled = true;
+      } catch {
+        scheduled = false;
+      }
       await recordAuditEvent(client, {
         tenantId,
         action: "reminder.snoozed",
         entityType: "patient",
         entityId: patient.id,
-        details: { snoozeMinutes: 30, selfReported: true },
+        details: { snoozeMinutes, scheduled, idempotencyKey: snoozeKey, selfReported: true },
       });
-      return { handled: true, action: "remind_later", snoozeMinutes: 30, patientId: patient.id };
+      return {
+        handled: true,
+        action: "remind_later",
+        snoozeMinutes,
+        scheduled,
+        patientId: patient.id,
+      };
     }
 
     if (action === "pause") {

@@ -43,11 +43,14 @@ export function getDeadLetterQueue(): Queue<{ job: DispatchReminderInput; error:
   return deadLetterQueue;
 }
 
-export async function enqueueReminderJob(input: DispatchReminderInput) {
+export async function enqueueReminderJob(input: DispatchReminderInput, delayMs?: number) {
   const queue = getRemindersQueue();
   // BullMQ jobId deduplicates queued retries on top of DB idempotency_key
   const safeJobId = input.idempotencyKey.replace(/[^a-zA-Z0-9_-]/g, "_");
-  return queue.add(input.reminderType, input, { jobId: safeJobId });
+  return queue.add(input.reminderType, input, {
+    jobId: safeJobId,
+    ...(delayMs && delayMs > 0 ? { delay: delayMs } : {}),
+  });
 }
 
 export async function recordSchedulerHeartbeat(
