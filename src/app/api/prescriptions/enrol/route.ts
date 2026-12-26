@@ -87,8 +87,9 @@ export async function POST(req: NextRequest) {
       );
       const tenant = tRes.rows[0];
 
-      const normalizedPatientMobile = body.patientMobile
-        ? normalizeMobile(String(body.patientMobile).trim(), tenant?.country_code || "CA")
+      const rawPatientMobile = String(body.patientMobile || "").trim();
+      const normalizedPatientMobile = rawPatientMobile
+        ? normalizeMobile(rawPatientMobile, tenant?.country_code || "CA")
         : null;
 
       const ins = await client.query(
