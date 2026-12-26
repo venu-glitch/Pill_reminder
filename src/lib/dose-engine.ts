@@ -28,13 +28,13 @@ export async function runDailyDoseSummaryForTenant(
     const todayIso =
       options?.todayIsoOverride || getTodayInTimezone(tenant.timezone);
 
-    // Auto-complete prescription courses that have ended before today
+    // Auto-complete prescription courses whose exclusive course_end_date has been reached
     await client.query(
       `UPDATE schedules
        SET status = 'completed', updated_at = NOW()
        WHERE status = 'active'
          AND course_end_date IS NOT NULL
-         AND course_end_date < $1::date`,
+         AND course_end_date <= $1::date`,
       [todayIso]
     );
 
@@ -46,12 +46,13 @@ export async function runDailyDoseSummaryForTenant(
                 'medicineName', s.medicine_name,
                 'timesPerDay', s.times_per_day,
                 'reminderTimes', s.reminder_times,
-                'confirmedTimes', s.confirmed_times
+                'confirmedTimes', s.confirmed_times,
+                'scheduleConfirmedAt', s.schedule_confirmed_at
               ) ORDER BY s.created_at ASC) AS schedules
        FROM patients p
        JOIN schedules s ON s.patient_id = p.id
          AND s.status = 'active'
-         AND (s.course_end_date IS NULL OR s.course_end_date >= $1::date)
+         AND (s.course_end_date IS NULL OR s.course_end_date > $1::date)
        WHERE p.status = 'active' AND p.care_consent = TRUE
        GROUP BY p.id`,
       [todayIso]
@@ -66,9 +67,13 @@ export async function runDailyDoseSummaryForTenant(
             timesPerDay: number;
             reminderTimes: string[];
             confirmedTimes?: string[] | null;
+            scheduleConfirmedAt?: string | null;
           }>
         ).filter((s) => {
-          const confirmed = Array.isArray(s.confirmedTimes) ? s.confirmedTimes : [];
+          const confirmed =
+            s.scheduleConfirmedAt && Array.isArray(s.confirmedTimes)
+              ? s.confirmedTimes
+              : [];
           if (confirmed.length === 0) {
             return slot === "morning" || Boolean(tenant.evening_reminder_addon);
           }
