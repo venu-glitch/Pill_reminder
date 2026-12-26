@@ -25,12 +25,18 @@ export async function runDailyDoseSummaryForTenant(
     const tenant = tRes.rows[0];
     if (!tenant) return null;
 
-    if (slot === "evening" && !tenant.evening_reminder_addon) {
-      return { skipped: "evening_addon_disabled" as const, tenant };
-    }
-
     const todayIso =
       options?.todayIsoOverride || getTodayInTimezone(tenant.timezone);
+
+    // Auto-complete prescription courses that have ended before today
+    await client.query(
+      `UPDATE schedules
+       SET status = 'completed', updated_at = NOW()
+       WHERE status = 'active'
+         AND course_end_date IS NOT NULL
+         AND course_end_date < $1::date`,
+      [todayIso]
+    );
 
     const rowsRes = await client.query(
       `SELECT p.id AS patient_id, p.name AS patient_name, p.mobile, p.language, p.prefer_voice_note,
@@ -39,16 +45,46 @@ export async function runDailyDoseSummaryForTenant(
                 'scheduleId', s.id,
                 'medicineName', s.medicine_name,
                 'timesPerDay', s.times_per_day,
-                'reminderTimes', s.reminder_times
+                'reminderTimes', s.reminder_times,
+                'confirmedTimes', s.confirmed_times
               ) ORDER BY s.created_at ASC) AS schedules
        FROM patients p
-       JOIN schedules s ON s.patient_id = p.id AND s.status = 'active'
+       JOIN schedules s ON s.patient_id = p.id
+         AND s.status = 'active'
+         AND (s.course_end_date IS NULL OR s.course_end_date >= $1::date)
        WHERE p.status = 'active' AND p.care_consent = TRUE
        GROUP BY p.id`,
-      []
+      [todayIso]
     );
 
-    return { tenant, todayIso, patients: rowsRes.rows };
+    const matchingPatients = rowsRes.rows
+      .map((p) => {
+        const schedules = (
+          p.schedules as Array<{
+            scheduleId: string;
+            medicineName: string;
+            timesPerDay: number;
+            reminderTimes: string[];
+            confirmedTimes?: string[] | null;
+          }>
+        ).filter((s) => {
+          const confirmed = Array.isArray(s.confirmedTimes) ? s.confirmedTimes : [];
+          if (confirmed.length === 0) {
+            return slot === "morning" || Boolean(tenant.evening_reminder_addon);
+          }
+          return slot === "morning"
+            ? confirmed.some((t) => t < "12:00")
+            : confirmed.some((t) => t >= "12:00");
+        });
+        return { ...p, schedules };
+      })
+      .filter((p) => p.schedules.length > 0);
+
+    if (slot === "evening" && !tenant.evening_reminder_addon && matchingPatients.length === 0) {
+      return { skipped: "evening_addon_disabled" as const, tenant };
+    }
+
+    return { tenant, todayIso, patients: matchingPatients };
   });
 
   if (!data) return { sent: 0, duplicate: 0, suppressed: 0, skipped: "tenant_not_found" };
