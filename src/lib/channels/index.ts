@@ -87,6 +87,11 @@ export async function sendViaChannel(msg: ChannelMessage): Promise<ChannelSendRe
         return { ok: false, error: err instanceof Error ? err.message : "SMS send error" };
       }
     }
+    const allowMock =
+      process.env.NODE_ENV !== "production" || process.env.WHATSAPP_PROVIDER === "mock";
+    if (!allowMock) {
+      return { ok: false, error: "SMS provider (SMS_WEBHOOK_URL) is not configured" };
+    }
     const id = `sms_mock_${randomUUID()}`;
     getChannelSentLog().push({
       providerMessageId: id,
@@ -121,6 +126,11 @@ export async function sendViaChannel(msg: ChannelMessage): Promise<ChannelSendRe
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : "PWA push error" };
     }
+  }
+  const allowMock =
+    process.env.NODE_ENV !== "production" || process.env.WHATSAPP_PROVIDER === "mock";
+  if (!allowMock) {
+    return { ok: false, error: "PWA push provider (PWA_PUSH_WEBHOOK_URL) is not configured" };
   }
   const id = `pwa_mock_${randomUUID()}`;
   getChannelSentLog().push({
