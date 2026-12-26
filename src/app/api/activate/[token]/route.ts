@@ -50,6 +50,9 @@ export async function GET(
       return NextResponse.json({ error: "Activation link not found or expired" }, { status: 404 });
     }
 
+    if (found.status === "revoked" || found.status === "expired") {
+      return NextResponse.json({ error: "This prescription activation link is no longer valid" }, { status: 410 });
+    }
     if (new Date(found.expires_at).getTime() < Date.now()) {
       return NextResponse.json({ error: "This prescription activation link has expired" }, { status: 410 });
     }
@@ -130,6 +133,9 @@ export async function POST(
 
     if (!enrolment) {
       return NextResponse.json({ error: "Activation link not found" }, { status: 404 });
+    }
+    if (enrolment.status === "revoked" || enrolment.status === "expired") {
+      return NextResponse.json({ error: "This prescription activation link is no longer valid" }, { status: 410 });
     }
     if (enrolment.status === "activated") {
       return NextResponse.json({ error: "This prescription has already been activated" }, { status: 409 });
