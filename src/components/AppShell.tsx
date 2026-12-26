@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   LogOut,
   MessageSquare,
+  QrCode,
 } from "lucide-react";
 
 export interface ClientUser {
@@ -27,6 +28,7 @@ export interface ClientUser {
 
 const NAV_ITEMS = [
   { href: "/", label: "Today", icon: CheckSquare },
+  { href: "/rx-enrol", label: "Rx Trigger", icon: QrCode },
   { href: "/add-patient", label: "Add patient", icon: UserPlus },
   { href: "/patients", label: "Patients", icon: Users },
   { href: "/reports", label: "Reports", icon: BarChart3 },

@@ -5,9 +5,9 @@ import { useRouter } from "next/navigation";
 import { Phone, KeyRound, ShieldCheck } from "lucide-react";
 
 const DEMO_ACCOUNTS = [
-  { label: "Hyderabad Owner (INR)", mobile: "+919000000001" },
-  { label: "Hyderabad Pharmacist", mobile: "+919000000002" },
+  { label: "Toronto Owner (CAD)", mobile: "+14165550001" },
   { label: "Dubai Owner (AED)", mobile: "+971500000001" },
+  { label: "Hyderabad Owner (INR)", mobile: "+919000000001" },
   { label: "Platform Admin", mobile: "+919999900000" },
 ];
 

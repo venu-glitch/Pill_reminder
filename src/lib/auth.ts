@@ -36,6 +36,9 @@ function getJwtSecret(): Uint8Array {
 export function normalizeMobile(input: string, defaultCountryCode = "IN"): string {
   const cleaned = input.replace(/[^\d+]/g, "");
   if (cleaned.startsWith("+")) return cleaned;
+  if (defaultCountryCode === "CA" || defaultCountryCode === "US") {
+    return cleaned.length === 10 ? `+1${cleaned}` : `+${cleaned}`;
+  }
   if (defaultCountryCode === "AE") {
     const trimmed = cleaned.startsWith("0") ? cleaned.slice(1) : cleaned;
     return trimmed.startsWith("971") ? `+${trimmed}` : `+971${trimmed}`;

@@ -6,6 +6,7 @@ import hiPack from "../i18n/hi.json";
 
 export const DEMO_TENANT_IN_ID = "11111111-1111-4111-8111-111111111111";
 export const DEMO_TENANT_AE_ID = "22222222-2222-4222-8222-222222222222";
+export const DEMO_TENANT_CA_ID = "33333333-3333-4333-8333-333333333333";
 
 const SYNTHETIC_MEDICINES = [
   { name: "Metformin 500mg", qty: 30, tpd: 2, price: 12000, isRx: true },
@@ -79,6 +80,20 @@ export async function seedDemoData() {
       [DEMO_TENANT_AE_ID]
     );
 
+    // Tenant 3: Canada Demo Pharmacy (Toronto, CAD — WhatsApp policy pending approval, SMS/PWA active)
+    await client.query(
+      `INSERT INTO tenants (
+        id, slug, name, sponsor_name, country_code, timezone, currency, phone, whatsapp_number,
+        whatsapp_status, primary_color, accent_color, default_language, supported_languages,
+        marketing_enabled, whatsapp_policy_approved, allowed_channels, kill_switch_active, is_demo
+      ) VALUES (
+        $1, 'mapleleaf-yyz', 'Maple Leaf Pharmacy (Toronto Demo)', 'Maple Leaf Care Group', 'CA',
+        'America/Toronto', 'CAD', '+14165550199', '+14165550199', 'pending', '#b91c1c', '#dc2626', 'en',
+        ARRAY['en'], FALSE, FALSE, ARRAY['sms', 'pwa_web_push'], FALSE, TRUE
+      ) ON CONFLICT (id) DO NOTHING`,
+      [DEMO_TENANT_CA_ID]
+    );
+
     // Users (Owner, Staff, Read-Only for each tenant)
     await client.query(
       `INSERT INTO users (tenant_id, mobile, name, role) VALUES
@@ -86,9 +101,11 @@ export async function seedDemoData() {
         ($1, '+919000000002', 'Priya Nair (Pharmacist)', 'staff'),
         ($1, '+919000000003', 'Vikram Audit (Read-Only)', 'read_only'),
         ($2, '+971500000001', 'Dr. Tariq Hassan (Owner)', 'owner'),
-        ($2, '+971500000002', 'Meera Menon (Pharmacist)', 'staff')
+        ($2, '+971500000002', 'Meera Menon (Pharmacist)', 'staff'),
+        ($3, '+14165550001', 'Sarah Chen (Toronto Owner)', 'owner'),
+        ($3, '+14165550002', 'David Patel (Toronto Pharmacist)', 'staff')
       ON CONFLICT (tenant_id, mobile) DO NOTHING`,
-      [DEMO_TENANT_IN_ID, DEMO_TENANT_AE_ID]
+      [DEMO_TENANT_IN_ID, DEMO_TENANT_AE_ID, DEMO_TENANT_CA_ID]
     );
 
     // Platform Admin (check existence since NULL tenant_id is distinct in composite unique)

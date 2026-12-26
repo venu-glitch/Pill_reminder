@@ -1,6 +1,7 @@
 import { withPlatformAdmin, withTenant } from "./db";
 import { recordAuditEvent } from "./audit";
-import { getWhatsAppProvider, WhatsAppButton } from "./whatsapp";
+import { WhatsAppButton } from "./whatsapp";
+import { DeliveryChannel, sendViaChannel } from "./channels";
 import { validateTemplateGuardrails } from "./guardrails";
 import {
   addCalendarDays,
@@ -14,6 +15,8 @@ export type ReminderType =
   | "consent_invite"
   | "dose_morning"
   | "dose_evening"
+  | "dose_snooze"
+  | "course_complete"
   | "refill_d3"
   | "refill_d1"
   | "refill_overdue2"
@@ -28,6 +31,7 @@ export interface DispatchReminderInput {
   scheduleId?: string | null;
   caregiverId?: string | null;
   toMobile?: string;
+  channel?: DeliveryChannel;
   reminderType: ReminderType;
   idempotencyKey: string;
   body: string;
@@ -41,6 +45,7 @@ export interface DispatchReminderInput {
 
 export interface DispatchReminderResult {
   status: "sent" | "duplicate" | "suppressed" | "dead_letter";
+  channel?: DeliveryChannel;
   reminderId?: string;
   providerMessageId?: string;
   reason?: string;
@@ -199,6 +204,23 @@ export async function dispatchReminder(
       }
     }
 
+    // Channel-independent resolution + WhatsApp policy approval gate (Section 4 & 8)
+    let effectiveChannel: DeliveryChannel =
+      input.channel || (patient.preferred_channel as DeliveryChannel) || "whatsapp";
+    const allowedChannels: string[] = Array.isArray(tenant.allowed_channels)
+      ? tenant.allowed_channels
+      : ["whatsapp", "sms", "pwa_web_push"];
+
+    if (effectiveChannel === "whatsapp" && tenant.whatsapp_policy_approved === false) {
+      if (allowedChannels.includes("sms")) {
+        effectiveChannel = "sms";
+      } else if (allowedChannels.includes("pwa_web_push")) {
+        effectiveChannel = "pwa_web_push";
+      } else if (!suppressionReason) {
+        suppressionReason = "whatsapp_policy_not_approved";
+      }
+    }
+
     const pack = getLanguagePack(patient.language || "en");
     const footer = interpolate(pack.footer.call_pharmacy, {
       pharmacyName: tenant.name,
@@ -208,9 +230,9 @@ export async function dispatchReminder(
     const insertRes = await client.query(
       `INSERT INTO reminders (
         tenant_id, patient_id, schedule_id, caregiver_id, template_id,
-        reminder_type, idempotency_key, scheduled_for, status, suppression_reason,
+        reminder_type, channel, idempotency_key, scheduled_for, status, suppression_reason,
         rendered_body, rendered_buttons, voice_note_url, cost_minor
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, 0)
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14, 0)
       ON CONFLICT (idempotency_key) DO NOTHING
       RETURNING id`,
       [
@@ -220,6 +242,7 @@ export async function dispatchReminder(
         input.caregiverId ?? null,
         tpl?.id ?? null,
         input.reminderType,
+        effectiveChannel,
         input.idempotencyKey,
         now.toISOString(),
         suppressionReason ? "suppressed" : "queued",
@@ -257,6 +280,7 @@ export async function dispatchReminder(
     return {
       ready: true as const,
       reminderId,
+      channel: effectiveChannel,
       to: input.toMobile || (patient.mobile as string),
       footer,
       wabaPhoneNumberId: tenant.waba_phone_number_id as string | null,
@@ -275,9 +299,9 @@ export async function dispatchReminder(
     };
   }
 
-  // Step 2: Send via WhatsApp provider adapter outside DB transaction
-  const provider = getWhatsAppProvider();
-  const sendResult = await provider.sendMessage({
+  // Step 2: Send via channel-independent adapter (WhatsApp / SMS / PWA Push) outside DB transaction
+  const sendResult = await sendViaChannel({
+    channel: prep.channel,
     tenantId: input.tenantId,
     to: prep.to,
     body: input.body,
@@ -346,6 +370,7 @@ export async function dispatchReminder(
 
   return {
     status: "sent",
+    channel: prep.channel,
     reminderId: prep.reminderId,
     providerMessageId: sendResult.providerMessageId,
   };
@@ -378,6 +403,7 @@ export async function runRefillSweepForTenant(
       `SELECT s.id AS schedule_id, s.medicine_name, s.run_out_date::text AS run_out_date,
               p.id AS patient_id, p.name AS patient_name, p.mobile AS patient_mobile,
               p.language, p.prefer_voice_note,
+              p.hide_medicine_name_in_alerts, p.preferred_channel,
               cg.id AS caregiver_id, cg.name AS caregiver_name, cg.mobile AS caregiver_mobile,
               cg.language AS caregiver_language
        FROM schedules s
@@ -386,6 +412,7 @@ export async function runRefillSweepForTenant(
        WHERE s.status = 'active'
          AND p.status = 'active'
          AND p.care_consent = TRUE
+         AND p.refill_prompts_enabled = TRUE
          AND s.run_out_date IN ($1::date, $2::date, $3::date)`,
       [targetD3, targetD1, targetOverdue2]
     );
@@ -413,11 +440,14 @@ export async function runRefillSweepForTenant(
 
     const pack = getLanguagePack(row.language || "en");
     const tpl = pack[reminderType];
-    const body = interpolate(tpl.body, {
-      pharmacyName: candidates.tenant.name,
-      medicineName: row.medicine_name,
-      patientName: row.patient_name,
-    });
+    const hideMedName = row.hide_medicine_name_in_alerts !== false;
+    const body = hideMedName
+      ? `Hello from ${candidates.tenant.name}. One of your prescribed medicines is due for a refill. Reply Refill to request a pickup from ${candidates.tenant.name}.`
+      : interpolate(tpl.body, {
+          pharmacyName: candidates.tenant.name,
+          medicineName: row.medicine_name,
+          patientName: row.patient_name,
+        });
     const buttons: WhatsAppButton[] = Object.entries(tpl.buttons).map(
       ([id, title]) => ({ id, title })
     );
@@ -427,6 +457,7 @@ export async function runRefillSweepForTenant(
       tenantId,
       patientId: row.patient_id,
       scheduleId: row.schedule_id,
+      channel: row.preferred_channel || "whatsapp",
       reminderType,
       idempotencyKey,
       body,

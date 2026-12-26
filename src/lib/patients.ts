@@ -310,6 +310,16 @@ export async function deletePatientData(
     );
     if (!existing.rows[0]) return false;
 
+    await client.query(
+      `UPDATE prescription_enrolments
+       SET patient_name = NULL,
+           patient_mobile = NULL,
+           medicines_json = '[]'::jsonb,
+           referred_reason = NULL,
+           status = 'revoked'
+       WHERE activated_patient_id = $1 OR patient_mobile = $2`,
+      [patientId, existing.rows[0].mobile]
+    );
     await client.query("DELETE FROM patients WHERE id = $1", [patientId]);
     await recordAuditEvent(client, {
       tenantId,
