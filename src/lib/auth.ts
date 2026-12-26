@@ -205,7 +205,7 @@ export async function verifyOtp(
         mobile: u.mobile,
         name: u.name,
         role: u.role as UserRole,
-        tenantName: u.tenant_name || "PillLoop Platform",
+        tenantName: u.tenant_name || "Pill Reminder Platform",
         tenantCurrency: u.tenant_currency || "INR",
         tenantTimezone: u.tenant_timezone || "Asia/Kolkata",
       },

@@ -279,7 +279,7 @@ export default function SettingsPage() {
             </div>
             <p className="mb-4 text-xs text-slate-600">
               Care reminders and marketing are strictly separated. When locked, any send attempt is
-              blocked and written to the audit log. Even when unlocked by Platform Admin, PillLoop
+              blocked and written to the audit log. Even when unlocked by Platform Admin, Pill Reminder
               blocks Rx medicine names, cure claims, and care-only patients.
             </p>
 
