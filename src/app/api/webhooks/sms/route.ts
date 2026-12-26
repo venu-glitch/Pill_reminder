@@ -70,7 +70,7 @@ export async function POST(req: NextRequest) {
       providerMessageId,
     });
 
-    return NextResponse.json({ ok: true, channel: "sms", ...result });
+    return NextResponse.json({ ...result, channel: "sms", ok: true });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to process SMS webhook" },
