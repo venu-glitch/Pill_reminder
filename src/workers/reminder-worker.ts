@@ -51,11 +51,16 @@ async function flushQueuedConsentInvites(tenantId: string) {
       `UPDATE reminders r
        SET status = 'suppressed', error_message = 'patient_not_active_or_template_disabled'
        FROM patients p
-       LEFT JOIN templates tpl ON tpl.id = r.template_id
        WHERE r.patient_id = p.id
          AND r.reminder_type = 'consent_invite'
          AND r.status = 'queued'
-         AND (p.status <> 'active' OR COALESCE(tpl.kill_switch_active, FALSE) = TRUE)`
+         AND (
+           p.status NOT IN ('active', 'pending_consent')
+           OR EXISTS (
+             SELECT 1 FROM templates tpl
+             WHERE tpl.id = r.template_id AND tpl.kill_switch_active = TRUE
+           )
+         )`
     );
 
     const res = await client.query(
@@ -65,7 +70,7 @@ async function flushQueuedConsentInvites(tenantId: string) {
        LEFT JOIN templates tpl ON tpl.id = r.template_id
        WHERE r.reminder_type = 'consent_invite'
          AND r.status = 'queued'
-         AND p.status = 'active'
+         AND p.status IN ('active', 'pending_consent')
          AND COALESCE(tpl.kill_switch_active, FALSE) = FALSE
        LIMIT 50`
     );
@@ -167,14 +172,29 @@ async function startWorker() {
     try {
       const tenants = await withPlatformAdmin(async (client) => {
         const res = await client.query(
-          "SELECT id FROM tenants WHERE kill_switch_active = FALSE"
+          `SELECT id, timezone, default_morning_time, default_evening_time, evening_reminder_addon
+           FROM tenants WHERE kill_switch_active = FALSE`
         );
-        return res.rows as Array<{ id: string }>;
+        return res.rows as Array<{
+          id: string;
+          timezone: string;
+          default_morning_time: string;
+          default_evening_time: string;
+          evening_reminder_addon: boolean;
+        }>;
       });
+      const now = new Date();
       for (const t of tenants) {
         await flushQueuedConsentInvites(t.id);
-        await runDailyDoseSummaryForTenant(t.id, "morning");
-        await runDailyDoseSummaryForTenant(t.id, "evening");
+        const hhmm = getCurrentHHMMInTimezone(t.timezone || "Asia/Kolkata", now);
+        const morningTarget = t.default_morning_time || "08:00";
+        const eveningTarget = t.default_evening_time || "20:00";
+        if (hhmm >= morningTarget && hhmm < eveningTarget) {
+          await runDailyDoseSummaryForTenant(t.id, "morning");
+        }
+        if (t.evening_reminder_addon && hhmm >= eveningTarget) {
+          await runDailyDoseSummaryForTenant(t.id, "evening");
+        }
         await runRefillSweepForTenant(t.id);
       }
       await recordSchedulerHeartbeat(WORKER_ID, 0, 0);

@@ -73,7 +73,7 @@ export function AppShell({
   if (loading || !user) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50">
-        <div className="text-sm font-medium text-slate-500">Loading PillLoop...</div>
+        <div className="text-sm font-medium text-slate-500">Loading Pill Reminder...</div>
       </div>
     );
   }
@@ -84,11 +84,11 @@ export function AppShell({
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-teal-700 font-bold text-white">
-              PL
+              PR
             </div>
             <div>
               <div className="text-sm font-bold text-slate-900 leading-tight">
-                {user.tenantName || "PillLoop"}
+                {user.tenantName || "Pill Reminder"}
               </div>
               <div className="text-xs text-slate-500">
                 {user.name} · <span className="uppercase">{user.role}</span>
